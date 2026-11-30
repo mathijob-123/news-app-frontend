@@ -750,6 +750,27 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 </>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setForgotStep('request');
+                setError(null);
+                setSuccessMessage(null);
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                marginTop: '4px',
+                padding: '4px',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#ea580c',
+                cursor: 'pointer'
+              }}
+            >
+              Already registered? Forgot password?
+            </button>
           </form>
         )}
 
@@ -1262,6 +1283,27 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             >
               💡 <strong>Note / குறிப்பு:</strong> Google-ல் <em>Unauthorized Error</em> வந்தால், மேலிருக்கும் <strong>New User (Register)</strong> அல்லது <strong>Sign In</strong> டேப் மூலம் பெயர் & மொபைல் எண் கொடுத்து உடனடியாக 1 வினாடியில் லாகின் செய்யலாம்!
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setForgotStep('request');
+                setError(null);
+                setSuccessMessage(null);
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: '4px',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#ea580c',
+                cursor: 'pointer'
+              }}
+            >
+              Forgot your Spotlight password? Reset via email
+            </button>
           </div>
         )}
 
