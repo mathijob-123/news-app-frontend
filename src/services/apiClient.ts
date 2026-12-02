@@ -86,13 +86,16 @@ export const apiClient = {
     }
   },
 
-  async getPosts(params?: { status?: string; includeScheduled?: boolean; locationId?: string }): Promise<VideoPost[]> {
+  async getPosts(params?: { status?: string; includeScheduled?: boolean; locationId?: string; limit?: number }): Promise<VideoPost[]> {
     // 1. Direct Supabase REST query - ultra-fast (<200ms) and guarantees real-time shared database data across all devices
     try {
       let supaUrl = `${SUPABASE_REST_URL}/video_posts?order=created_at.desc`;
       if (params?.locationId) {
         const normId = normalizeLocationId(params.locationId);
         supaUrl = `${SUPABASE_REST_URL}/video_posts?location_id=eq.${encodeURIComponent(normId)}&order=created_at.desc`;
+      }
+      if (params?.limit && params.limit > 0) {
+        supaUrl += `&limit=${params.limit}`;
       }
       const supaRes = await fetch(supaUrl, {
         headers: {
@@ -116,6 +119,7 @@ export const apiClient = {
       if (params?.status) query.set('status', params.status);
       if (params?.includeScheduled) query.set('includeScheduled', 'true');
       if (params?.locationId) query.set('locationId', normalizeLocationId(params.locationId));
+      if (params?.limit && params.limit > 0) query.set('limit', String(params.limit));
       const qs = query.toString();
       const res = await fetch(`${API_BASE}/posts${qs ? `?${qs}` : ''}`);
       if (res.ok) {

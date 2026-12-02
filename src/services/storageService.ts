@@ -51,8 +51,23 @@ const STORAGE_KEYS = {
   SPOTLIGHT360_VIDEOS: 'lp_spotlight360_videos_v1',
   CREATORS: 'lp_creators_directory_v1',
   LIKED_POST_IDS: 'spotlight_liked_posts_v1',
-  SAVED_POST_IDS: 'spotlight_saved_posts_v1'
+  SAVED_POST_IDS: 'spotlight_saved_posts_v1',
+  SERVER_POSTS_SYNCED: 'lp_posts_server_synced_v1'
 };
+
+export function hasServerSyncedPosts(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.SERVER_POSTS_SYNCED) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markServerPostsSynced(): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.SERVER_POSTS_SYNCED, '1');
+  } catch {}
+}
 
 const VERIFIED_R2_FALLBACKS = [
   'https://pub-5051362230a34232ba4afb2cf7ac345c.r2.dev/videos/1790055069322_p0l98f.mp4',

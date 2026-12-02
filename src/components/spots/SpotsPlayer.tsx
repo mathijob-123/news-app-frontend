@@ -166,12 +166,12 @@ const ReelCard: React.FC<ReelCardProps> = ({
     bufferingTimerRef.current = setTimeout(() => {
       if (isActiveRef.current && !isPausedRef.current && !isEndedRef.current) {
         const v = videoRef.current;
-        if (v && (v.readyState < 2 || v.paused)) {
+        if (v && v.readyState < 2) {
           isBufferingRef.current = true;
           setIsBuffering(true);
         }
       }
-    }, 300);
+    }, 850);
   }, []);
 
   const clearBufferingIndicator = useCallback(() => {
@@ -541,6 +541,11 @@ const ReelCard: React.FC<ReelCardProps> = ({
             playsInline
             preload={isActive ? 'auto' : shouldPreloadNext ? 'auto' : 'none'}
             muted={isMuted}
+            onLoadedMetadata={() => {
+              if (isActiveRef.current && !isPausedRef.current && !isEndedRef.current && videoRef.current?.paused) {
+                attemptPlay();
+              }
+            }}
             onLoadedData={() => {
               setHasFirstFrame(true);
               clearBufferingIndicator();
@@ -561,7 +566,7 @@ const ReelCard: React.FC<ReelCardProps> = ({
               clearBufferingIndicator();
               setIsEnded(false);
               setHasPlaybackError(false);
-              onActiveReady?.();
+              onActiveReadyRef.current?.();
             }}
             onWaiting={() => scheduleBufferingIndicator()}
             onStalled={() => {
@@ -572,7 +577,7 @@ const ReelCard: React.FC<ReelCardProps> = ({
             onCanPlay={() => {
               setHasFirstFrame(true);
               clearBufferingIndicator();
-              onActiveReady?.();
+              onActiveReadyRef.current?.();
               if (isActiveRef.current && !isPausedRef.current && !isEndedRef.current && videoRef.current?.paused) {
                 attemptPlay();
               }

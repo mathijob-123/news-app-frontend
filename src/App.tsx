@@ -91,7 +91,9 @@ import {
   saveStoredAds,
   trackStoredAdImpression,
   trackStoredAdClick,
-  getStoredNotifications
+  getStoredNotifications,
+  hasServerSyncedPosts,
+  markServerPostsSynced
 } from './services/storageService';
 import { calculateDistanceKm, isLocationMatch, getHubIdentifier } from './services/geoService';
 import { apiClient } from './services/apiClient';
@@ -146,6 +148,7 @@ export const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>(initialNav.tab);
   const [selectedSpotPostId, setSelectedSpotPostId] = useState<string | undefined>(initialNav.deepPostId);
   const [posts, setPosts] = useState<VideoPost[]>(getStoredPosts());
+  const [initialFeedReady, setInitialFeedReady] = useState<boolean>(() => hasServerSyncedPosts());
   const [ads, setAds] = useState<Advertisement[]>(getStoredAds());
   const [user, setUser] = useState<User>(() => authUser || getStoredUser());
   const [wallet, setWallet] = useState<Wallet>(getStoredWallet());
@@ -531,31 +534,58 @@ export const AppContent: React.FC = () => {
     let isMounted = true;
     refreshNotificationsCount();
     async function loadServerPosts() {
+      let releaseTimer: ReturnType<typeof setTimeout> | null = null;
       try {
         const hubId = activeLocation.locationId || getHubIdentifier(activeLocation);
         let fullLoaded = false;
 
+        // On fresh install, wait briefly (max 1s) for real hub posts so we never flash/buffer mock INITIAL_POSTS and switch mid-load
+        if (!hasServerSyncedPosts()) {
+          releaseTimer = setTimeout(() => {
+            if (isMounted) setInitialFeedReady(true);
+          }, 1000);
+        }
+
         if (hubId) {
           apiClient
-            .getPosts({ locationId: hubId })
+            .getPosts({ locationId: hubId, limit: 12 })
             .then((localHubPosts) => {
+              if (releaseTimer) {
+                clearTimeout(releaseTimer);
+                releaseTimer = null;
+              }
+              if (isMounted) setInitialFeedReady(true);
               if (!fullLoaded && isMounted && Array.isArray(localHubPosts) && localHubPosts.length > 0) {
                 setPosts((prev) => {
                   const ids = new Set(localHubPosts.map((p) => p.id));
                   return [...localHubPosts, ...prev.filter((p) => !ids.has(p.id))];
                 });
+                // Pre-warm R2 TLS + initial byte chunk for #1 reel in the background
+                const firstVideo = localHubPosts.find((p) => p.type === 'video' && p.mediaUrl);
+                if (firstVideo?.mediaUrl) {
+                  fetch(firstVideo.mediaUrl, { headers: { Range: 'bytes=0-262143' } }).catch(() => {});
+                }
               }
             })
-            .catch(() => {});
+            .catch(() => {
+              if (isMounted) setInitialFeedReady(true);
+            });
         }
 
         const allServerPosts = await apiClient.getPosts();
         fullLoaded = true;
+        if (releaseTimer) {
+          clearTimeout(releaseTimer);
+          releaseTimer = null;
+        }
+        if (isMounted) setInitialFeedReady(true);
         if (isMounted && Array.isArray(allServerPosts) && allServerPosts.length > 0) {
           setPosts(allServerPosts);
           savePosts(allServerPosts);
+          markServerPostsSynced();
         }
       } catch (err) {
+        if (isMounted) setInitialFeedReady(true);
         console.warn('[App] Could not fetch server posts, using local cache:', err);
       }
     }
@@ -1046,8 +1076,8 @@ export const AppContent: React.FC = () => {
     saveUser(updated);
   };
 
-  // Loading state while verifying token with Supabase
-  if (loading) {
+  // Loading state while verifying token with Supabase or fetching initial live hub reels on fresh install
+  if (loading || !initialFeedReady) {
     return (
       <div
         style={{
