@@ -55,42 +55,6 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [];
 
 export const INITIAL_POSTS: VideoPost[] = [
   {
-    id: 'post_sp_001',
-    creatorId: 'usr_spotlight_desk',
-    creatorName: 'Spotlight News Desk',
-    creatorHandle: 'spotlight_chennai',
-    creatorAvatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
-    creatorVerified: true,
-    type: 'video',
-    mediaUrl: 'https://pub-5051362230a34232ba4afb2cf7ac345c.r2.dev/videos/1790055069322_p0l98f.mp4',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1578916171728-46686eac8d58?w=800&auto=format&fit=crop&q=80',
-    headline: 'Chennai Central & Ripon Building Hyperlocal Ground Report',
-    caption: 'Real-time ground situation and traffic updates across Chennai Central Hub. Report civic issues directly to Spotlight360.',
-    category: 'civic',
-    location: {
-      placeName: 'Chennai Central & Parrys',
-      neighborhood: 'Chennai Central Hub',
-      district: 'Chennai',
-      lat: 13.0827,
-      lng: 80.2707,
-      radiusMeters: 4000
-    },
-    sourceCitation: 'Citizen Reporter Spotlight360',
-    durationSeconds: 15,
-    status: 'published',
-    createdAt: new Date(Date.now() - 3600000 * 2).toISOString(),
-    viewCount: 1420,
-    qualifiedViewCount: 980,
-    likeCount: 0,
-    commentCount: 24,
-    shareCount: 42,
-    isLiked: false,
-    isSaved: false,
-    isBreaking: true,
-    adminReviewStatus: 'verified_approved',
-    adminPayoutAmount: 50
-  },
-  {
     id: 'post_sp_tiruvallur_01',
     creatorId: 'usr_tvl_001',
     creatorName: 'Tiruvallur Times Live',

@@ -121,7 +121,14 @@ export function getStoredPosts(): VideoPost[] {
       return INITIAL_POSTS;
     }
     let changed = false;
-    const sanitized = parsed.map((p, idx) => {
+    const filteredParsed = parsed.filter((p) => {
+      if (p.id === 'post_sp_001' || p.creatorHandle === 'spotlight_chennai') {
+        changed = true;
+        return false;
+      }
+      return true;
+    });
+    const sanitized = filteredParsed.map((p, idx) => {
       let item = { ...p };
 
       // 1. Remove cryptic hash headlines (like AQPI2ClckX...)
@@ -171,7 +178,9 @@ export function getStoredPosts(): VideoPost[] {
 
 export function savePosts(posts: VideoPost[]): void {
   try {
-    const sanitized = posts.map((p) => {
+    const sanitized = posts
+      .filter((p) => p.id !== 'post_sp_001' && p.creatorHandle !== 'spotlight_chennai')
+      .map((p) => {
       let item = { ...p };
       if (isCrypticHash(item.headline)) {
         item.headline = getCleanHeadline(item.headline, item.caption, item.location?.neighborhood || item.location?.placeName);
