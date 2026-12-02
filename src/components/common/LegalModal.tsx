@@ -245,7 +245,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                   5. Data Deletion & Rights
                 </h4>
                 <p style={{ margin: 0, color: '#475569' }}>
-                  You have the right to request full account deletion and removal of any published video reports at any time by contacting our support team at <strong>privacy@spotlight360.local</strong> or calling <strong>9042211470</strong>.
+                  You have the right to request full account deletion and removal of any published video reports at any time by contacting our support team at <strong>support@spotlight360.in</strong> or calling <strong>9042211470</strong>.
                 </p>
               </div>
 
@@ -257,7 +257,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                   If you have any questions or concerns regarding our Privacy Policy or data practices, you may reach us directly:<br />
                   • <strong>Phone / Helpline:</strong> <a href="tel:9042211470" style={{ color: '#ea580c', fontWeight: 700, textDecoration: 'none' }}>9042211470</a><br />
                   • <strong>WhatsApp:</strong> <a href="https://wa.me/919042211470" target="_blank" rel="noopener noreferrer" style={{ color: '#ea580c', fontWeight: 700, textDecoration: 'none' }}>+91 9042211470</a><br />
-                  • <strong>Email:</strong> <strong>privacy@spotlight360.local</strong>
+                  • <strong>Email:</strong> <a href="mailto:support@spotlight360.in" style={{ color: '#ea580c', fontWeight: 700, textDecoration: 'none' }}>support@spotlight360.in</a>
                 </p>
               </div>
             </div>
