@@ -813,13 +813,14 @@ export function approveAdminPayout(
   post.adminReviewerDesk = adminDesk;
   savePosts(posts);
 
-  // Credit Creator Wallet
-  const user = getStoredUser();
+  // Sync local wallet preview only if the currently logged-in session owns this post
   const wallet = getStoredWallet();
-  wallet.balance = parseFloat((wallet.balance + totalDisbursed).toFixed(2));
-  wallet.lifetimeEarnings = parseFloat((wallet.lifetimeEarnings + totalDisbursed).toFixed(2));
-  wallet.thisMonthEarnings = parseFloat((wallet.thisMonthEarnings + totalDisbursed).toFixed(2));
-  saveWallet(wallet);
+  if (wallet.userId === post.creatorId) {
+    wallet.balance = parseFloat((wallet.balance + totalDisbursed).toFixed(2));
+    wallet.lifetimeEarnings = parseFloat((wallet.lifetimeEarnings + totalDisbursed).toFixed(2));
+    wallet.thisMonthEarnings = parseFloat((wallet.thisMonthEarnings + totalDisbursed).toFixed(2));
+    saveWallet(wallet);
+  }
 
   const txs = getStoredTransactions();
   txs.unshift({
@@ -865,13 +866,15 @@ export function updatePostReviewStatus(
     post.priceAward = award;
     post.adminPayoutAmount = award;
 
-    // Credit creator's wallet if not already credited
+    // Only mirror locally if active session is the creator; backend DB RPC handles authoritative wallet credits
     if (award > 0) {
       const wallet = getStoredWallet();
-      wallet.balance = parseFloat((wallet.balance + award).toFixed(2));
-      wallet.lifetimeEarnings = parseFloat((wallet.lifetimeEarnings + award).toFixed(2));
-      wallet.thisMonthEarnings = parseFloat((wallet.thisMonthEarnings + award).toFixed(2));
-      saveWallet(wallet);
+      if (wallet.userId === post.creatorId) {
+        wallet.balance = parseFloat((wallet.balance + award).toFixed(2));
+        wallet.lifetimeEarnings = parseFloat((wallet.lifetimeEarnings + award).toFixed(2));
+        wallet.thisMonthEarnings = parseFloat((wallet.thisMonthEarnings + award).toFixed(2));
+        saveWallet(wallet);
+      }
 
       const txs = getStoredTransactions();
       txs.unshift({
@@ -948,13 +951,15 @@ export function acceptAndPublishPostByAdmin(
   post.adminDisbursedDate = new Date().toISOString();
   post.adminReviewerDesk = editorialData.reviewerDesk || 'Chennai & Tiruvallur Admin Bureau';
 
-  // Credit the creator's wallet with the allocated Price Award
+  // Only mirror locally if active session is the creator; backend DB RPC handles authoritative wallet credits
   if (allocatedPriceAward > 0) {
     const wallet = getStoredWallet();
-    wallet.balance = parseFloat((wallet.balance + allocatedPriceAward).toFixed(2));
-    wallet.lifetimeEarnings = parseFloat((wallet.lifetimeEarnings + allocatedPriceAward).toFixed(2));
-    wallet.thisMonthEarnings = parseFloat((wallet.thisMonthEarnings + allocatedPriceAward).toFixed(2));
-    saveWallet(wallet);
+    if (wallet.userId === post.creatorId) {
+      wallet.balance = parseFloat((wallet.balance + allocatedPriceAward).toFixed(2));
+      wallet.lifetimeEarnings = parseFloat((wallet.lifetimeEarnings + allocatedPriceAward).toFixed(2));
+      wallet.thisMonthEarnings = parseFloat((wallet.thisMonthEarnings + allocatedPriceAward).toFixed(2));
+      saveWallet(wallet);
+    }
 
     const txs = getStoredTransactions();
     txs.unshift({

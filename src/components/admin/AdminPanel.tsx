@@ -46,7 +46,7 @@ import {
   Building
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import type { VideoPost, AdminReviewStatus, Advertisement, AppSettings, AdminUser, AdminRoleType, SocialMediaPost, NewsCategory, LocationCoordinates } from '../../types';
+import type { VideoPost, AdminReviewStatus, Advertisement, AppSettings, AdminUser, AdminRoleType, SocialMediaPost, NewsCategory, LocationCoordinates, CreatorRewardSettings } from '../../types';
 import {
   approveAdminPayout,
   updatePostReviewStatus,
@@ -76,6 +76,7 @@ import { Spotlight360Manager } from './spotlight360/Spotlight360Manager';
 import { LocalPlusMarketplaceManager } from './marketplace/LocalPlusMarketplaceManager';
 import { MarketplaceAnalyticsView } from './marketplace/MarketplaceAnalyticsView';
 import { UserManagementView } from './UserManagementView';
+import { CreatorRewardsManager } from './CreatorRewardsManager';
 import { marketplaceAdminService, MarketplaceStats } from '../../services/marketplaceAdminService';
 
 interface AdminPanelProps {
@@ -86,7 +87,7 @@ interface AdminPanelProps {
   adminUser?: { id: string; name: string; role: string };
 }
 
-type AdminTab = 'requests' | 'users' | 'payouts' | 'advertisements' | 'analytics' | 'settings' | 'copyright' | 'spotlight360' | 'localplus_marketplace';
+type AdminTab = 'requests' | 'users' | 'payouts' | 'creator_rewards' | 'advertisements' | 'analytics' | 'settings' | 'copyright' | 'spotlight360' | 'localplus_marketplace';
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   posts,
@@ -112,6 +113,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [ads, setAds] = useState<Advertisement[]>(getStoredAds());
   const [appSettings, setAppSettings] = useState<AppSettings>(getStoredAppSettings());
   const [socialPosts, setSocialPosts] = useState<SocialMediaPost[]>(() => getStoredSocialImports());
+  const [rewardSettings, setRewardSettings] = useState<CreatorRewardSettings>({
+    id: 'default',
+    pointsPerVideo: 100,
+    conversionPoints: 100,
+    conversionAmountInr: 2,
+    minRedemptionPoints: 100
+  });
 
   // Load latest posts, ads, settings, and social imports from server
   React.useEffect(() => {
@@ -134,6 +142,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       if (serverSocials && serverSocials.length > 0) {
         setSocialPosts(serverSocials);
         saveStoredSocialImports(serverSocials);
+      }
+    }).catch(() => {});
+
+    apiClient.getRewardSettings().then((rs) => {
+      if (rs) {
+        setRewardSettings(rs);
+        setCustomGrantAmount(rs.pointsPerVideo);
+        setEditorialPriceAward(rs.pointsPerVideo);
       }
     }).catch(() => {});
   }, []);
@@ -440,7 +456,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         : 'Direct citizen eyewitness dispatch verified by Bureau Desk'
     );
     setEditorialBreaking(isBreakingDefault || post.isBreaking || false);
-    setEditorialPriceAward(post.priceAward || (isBreakingDefault ? 250 : 100));
+    const defaultPts = isBreakingDefault ? Math.max(rewardSettings.pointsPerVideo, 250) : rewardSettings.pointsPerVideo;
+    setEditorialPriceAward(post.rewardCredited && post.priceAward ? post.priceAward : defaultPts);
     setEditorialRpm(post.rpmRate || (isBreakingDefault ? 500 : 350));
   };
 
@@ -462,36 +479,46 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       reviewerDesk: adminUser?.name ? `${adminUser.name} Desk` : 'Chennai & Tiruvallur Admin Bureau'
     };
 
-    // 1. Local update & wallet grant
-    acceptAndPublishPostByAdmin(acceptingPost.id, editorialData);
-
-    // 2. Sync to Supabase PostgreSQL database
+    // 1. Atomic backend approval & creator wallet credit
+    let approveMessage = '';
     try {
-      await apiClient.updatePost(acceptingPost.id, {
+      const hasCustomOverride = editorialPriceAward > 0 && editorialPriceAward !== rewardSettings.pointsPerVideo;
+      const res = await apiClient.approvePostWithReward(acceptingPost.id, {
+        adminDesk: editorialData.reviewerDesk,
+        pointsOverride: hasCustomOverride ? editorialPriceAward : null,
+        isBreaking: editorialData.isBreaking,
+        rpmRate: editorialData.rpmRate,
+        sourceCitation: editorialData.sourceCitation,
         location: {
           placeName: editorialData.landmark,
           neighborhood: editorialData.neighborhood,
           lat: editorialData.lat,
           lng: editorialData.lng,
           radiusMeters: editorialData.radiusMeters
-        },
-        sourceCitation: editorialData.sourceCitation,
-        isBreaking: editorialData.isBreaking,
-        adminReviewStatus: editorialData.isBreaking ? 'bounty_awarded' : 'verified_approved',
-        status: 'published',
-        adminPayoutAmount: editorialData.priceAward,
-        priceAward: editorialData.priceAward,
-        rpmRate: editorialData.rpmRate,
-        adminDisbursedDate: new Date().toISOString(),
-        adminReviewerDesk: editorialData.reviewerDesk
+        }
       });
+
+      if (res?.success) {
+        if (res.alreadyCredited) {
+          approveMessage = 'Video approved (already credited previously — duplicate reward prevented).';
+        } else {
+          approveMessage = `Approved! Credited ${res.creditedPoints ?? rewardSettings.pointsPerVideo} Points (₹${res.rewardAmountInr ?? 0}) to @${acceptingPost.creatorHandle}'s wallet.`;
+        }
+      }
     } catch (syncErr) {
-      console.warn('[Sync to Supabase warning]:', syncErr);
+      console.warn('[Atomic Approve warning]:', syncErr);
     }
+
+    // 2. Keep local post cache synced without touching unrelated user wallets
+    acceptAndPublishPostByAdmin(acceptingPost.id, editorialData);
 
     setIsSubmittingApproval(false);
     setAcceptingPost(null);
     onRefreshData();
+    if (approveMessage) {
+      setBulkSuccessNotice(approveMessage);
+      setTimeout(() => setBulkSuccessNotice(null), 5000);
+    }
     confetti({
       particleCount: 70,
       spread: 60,
@@ -585,14 +612,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleApprove = async (postId: string, isBreaking: boolean = false) => {
     updatePostReviewStatus(postId, isBreaking ? 'bounty_awarded' : 'verified_approved', isBreaking);
     try {
-      await apiClient.updatePost(postId, {
-        status: 'published',
-        adminReviewStatus: isBreaking ? 'bounty_awarded' : 'verified_approved',
+      const res = await apiClient.approvePostWithReward(postId, {
         isBreaking,
-        priceAward: isBreaking ? 250 : 100,
-        adminPayoutAmount: isBreaking ? 250 : 100,
-        rpmRate: 350
+        rpmRate: isBreaking ? 500 : 350,
+        adminDesk: adminUser?.name ? `${adminUser.name} Desk` : 'Chennai & Tiruvallur Admin Bureau'
       });
+      if (res?.success) {
+        setBulkSuccessNotice(
+          res.alreadyCredited
+            ? 'Already credited previously — duplicate points prevented.'
+            : `Approved! Credited ${res.creditedPoints ?? rewardSettings.pointsPerVideo} Points (₹${res.rewardAmountInr ?? 0}).`
+        );
+        setTimeout(() => setBulkSuccessNotice(null), 4000);
+      }
     } catch (err) {
       console.warn('[handleApprove] API sync error:', err);
     }
@@ -612,37 +644,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     rejectPost(targetId, reason);
     setRejectingPost(null);
     try {
-      await apiClient.updatePost(targetId, {
-        status: 'rejected',
-        adminReviewStatus: 'rejected',
-        rejectionReason: reason
-      });
+      const res = await apiClient.rejectPostWithReward(targetId, { reason, status: 'rejected', reviewStatus: 'rejected' });
+      if (res?.success) {
+        setBulkSuccessNotice(
+          res.reversed
+            ? `Video rejected and ${res.reversedPoints} points reversed atomically.`
+            : 'Video rejected (0 points credited).'
+        );
+        setTimeout(() => setBulkSuccessNotice(null), 4000);
+      }
     } catch (err) {
       console.warn('[handleConfirmReject] API sync error:', err);
     }
     onRefreshData();
   };
 
-  const handleDisburseGrant = (postId: string) => {
-    const result = approveAdminPayout(
-      postId,
-      customGrantAmount,
-      bountyBonus,
-      'Chennai & Tiruvallur Admin Bureau'
-    );
-    setPayoutFeedback(result);
-    if (result.success) {
-      confetti({
-        particleCount: 80,
-        spread: 65,
-        origin: { y: 0.6 }
+  const handleDisburseGrant = async (postId: string) => {
+    try {
+      const res = await apiClient.approvePostWithReward(postId, {
+        pointsOverride: customGrantAmount,
+        bountyPoints: bountyBonus,
+        adminDesk: 'Chennai & Tiruvallur Admin Bureau'
       });
-      onRefreshData();
-      setTimeout(() => {
-        setPayoutTargetPost(null);
-        setPayoutFeedback(null);
-        setBountyBonus(0);
-      }, 2000);
+      if (res?.success) {
+        approveAdminPayout(postId, customGrantAmount, bountyBonus, 'Chennai & Tiruvallur Admin Bureau');
+        setPayoutFeedback({
+          success: true,
+          message: res.message || `Credited ${res.creditedPoints} points (₹${res.rewardAmountInr})`
+        });
+        confetti({
+          particleCount: 80,
+          spread: 65,
+          origin: { y: 0.6 }
+        });
+        onRefreshData();
+        setTimeout(() => {
+          setPayoutTargetPost(null);
+          setPayoutFeedback(null);
+          setBountyBonus(0);
+        }, 2000);
+        return;
+      }
+      setPayoutFeedback({ success: false, message: res?.error || 'Failed to process reward grant' });
+    } catch (err: any) {
+      setPayoutFeedback({ success: false, message: err?.message || 'Failed to disburse grant' });
     }
   };
 
@@ -974,6 +1019,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             >
               <Coins size={16} />
               <span>Points Approval</span>
+            </button>
+          )}
+
+          {/* TAB 2B: Creator Rewards Management & Reports (Super Admin only) */}
+          {isTabAllowed('creator_rewards', simulatedRole) && (
+            <button
+              onClick={() => setActiveTab('creator_rewards')}
+              className="admin-tab-button"
+              style={{
+                color: activeTab === 'creator_rewards' ? 'var(--brand-primary)' : '#334155',
+                borderBottom: activeTab === 'creator_rewards' ? '2.5px solid var(--brand-primary)' : '2.5px solid transparent'
+              }}
+            >
+              <Award size={16} />
+              <span>Creator Rewards</span>
             </button>
           )}
 
@@ -2813,6 +2873,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <Spotlight360Manager
             onRefreshData={onRefreshData}
             adminName={adminUser?.name || 'Chennai & Tiruvallur Bureau'}
+          />
+        )}
+
+        {/* ============================================================ */}
+        {/* TAB: CREATOR REWARDS MANAGEMENT & REPORTS                    */}
+        {/* ============================================================ */}
+        {activeTab === 'creator_rewards' && (
+          <CreatorRewardsManager
+            onSettingsUpdated={(updated) => {
+              setRewardSettings(updated);
+              setCustomGrantAmount(updated.pointsPerVideo);
+              setEditorialPriceAward(updated.pointsPerVideo);
+            }}
           />
         )}
 

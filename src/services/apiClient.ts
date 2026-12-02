@@ -12,7 +12,10 @@ import type {
   CopyrightStrike,
   AppNotification,
   Spotlight360Video,
-  AdminManagedUser
+  AdminManagedUser,
+  CreatorRewardSettings,
+  AdminRewardReportData,
+  Transaction
 } from '../types';
 import { API_BASE } from './apiConfig';
 import { getLikedPostIds, getSavedPostIds, saveCommentsForPost } from './storageService';
@@ -20,6 +23,15 @@ import { getHubIdentifier, normalizeLocationId } from './geoService';
 
 const SUPABASE_REST_URL = 'https://xylbmwffyaoojnvrjmlx.supabase.co/rest/v1';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh5bGJtd2ZmeWFvb2pudnJqbWx4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ3MTk4MzYsImV4cCI6MjExMDI5NTgzNn0._hBoUkJRX9y84qa9lPnFNFDx5OzidF5hKQ0c3Rft_BQ';
+
+function getAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return (
+    localStorage.getItem('spotlight_auth_token_v1') ||
+    localStorage.getItem('spotlight_auth_token') ||
+    localStorage.getItem('localpulse_auth_token')
+  );
+}
 
 function mapSupabasePostRow(row: any): VideoPost {
   const loc = typeof row.location === 'string' ? JSON.parse(row.location) : (row.location || {});
@@ -66,10 +78,36 @@ function mapSupabasePostRow(row: any): VideoPost {
     commentCount: Number(row.comment_count || 0),
     shareCount: Number(row.share_count || 0),
     isBreaking: Boolean(row.is_breaking),
-    adminReviewStatus: row.admin_review_status || 'verified_approved',
-    adminPayoutAmount: Number(row.admin_payout_amount || 0),
-    priceAward: Number(row.price_award || 0),
+    adminReviewStatus: row.admin_review_status || 'pending_review',
+    adminPayoutAmount:
+      row.admin_review_status === 'pending_review' || row.admin_review_status === 'rejected'
+        ? 0
+        : Number(row.points_awarded ?? row.admin_payout_amount ?? 0),
+    priceAward:
+      row.admin_review_status === 'pending_review' || row.admin_review_status === 'rejected'
+        ? 0
+        : Number(row.points_awarded ?? row.price_award ?? row.admin_payout_amount ?? 0),
     rpmRate: Number(row.rpm_rate || 350),
+    adminBountyAwarded:
+      row.admin_review_status === 'pending_review' || row.admin_review_status === 'rejected'
+        ? 0
+        : Number(row.admin_bounty_awarded || 0),
+    adminDisbursedDate: row.admin_disbursed_date,
+    adminReviewerDesk: row.admin_reviewer_desk,
+    rejectionReason: row.rejection_reason,
+    pointsAwarded:
+      row.admin_review_status === 'pending_review' || row.admin_review_status === 'rejected'
+        ? 0
+        : Number(row.points_awarded ?? row.admin_payout_amount ?? 0),
+    rewardAmountInr:
+      row.admin_review_status === 'pending_review' || row.admin_review_status === 'rejected'
+        ? 0
+        : Number(row.reward_amount_inr ?? 0),
+    rewardConversionPoints: row.reward_conversion_points ? Number(row.reward_conversion_points) : undefined,
+    rewardConversionAmountInr: row.reward_conversion_amount_inr ? Number(row.reward_conversion_amount_inr) : undefined,
+    rewardTransactionId: row.reward_transaction_id || undefined,
+    rewardCredited: Boolean(row.reward_credited),
+    creditedAt: row.credited_at || undefined,
     createdAt: row.created_at || new Date().toISOString(),
     isLiked,
     isSaved
@@ -224,89 +262,117 @@ export const apiClient = {
       area: resolvedArea,
       sourceCitation: post.sourceCitation || 'Citizen on-ground eyewitness dispatch',
       durationSeconds: post.durationSeconds || 15,
-      status: 'published',
+      status: post.status || 'in_review',
       isBreaking: Boolean(post.isBreaking),
-      adminReviewStatus: post.adminReviewStatus || 'verified_approved',
-      adminPayoutAmount: post.adminPayoutAmount || 100,
-      priceAward: post.priceAward || 100,
+      adminReviewStatus: post.adminReviewStatus || 'pending_review',
+      adminPayoutAmount: 0,
+      priceAward: 0,
+      pointsAwarded: 0,
+      rewardAmountInr: 0,
+      rewardCredited: false,
       rpmRate: post.rpmRate || 350,
       createdAt: post.createdAt || new Date().toISOString()
     };
 
-    // 1. Direct write to Supabase PostgreSQL table (await so it commits before returning)
+    const token = getAuthToken();
+    let finalCreatedPost: VideoPost | null = null;
+
+    // 1. Primary path: Backend API (enforces pending_review or atomic admin auto-approval)
     try {
-      const supaRes = await fetch(`${SUPABASE_REST_URL}/video_posts`, {
+      const apiRes = await fetch(`${API_BASE}/posts`, {
         method: 'POST',
         headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
           'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=representation'
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({
-          id: postPayload.id,
-          creator_id: postPayload.creatorId,
-          creator_name: postPayload.creatorName,
-          creator_handle: postPayload.creatorHandle,
-          creator_avatar: postPayload.creatorAvatar,
-          creator_verified: postPayload.creatorVerified,
-          type: postPayload.type,
-          media_url: postPayload.mediaUrl,
-          thumbnail_url: postPayload.thumbnailUrl,
-          headline: postPayload.headline,
-          caption: postPayload.caption,
-          category: postPayload.category,
-          location: postPayload.location,
-          location_id: resolvedLocId,
-          district: resolvedDistrict,
-          taluk: resolvedTaluk,
-          area: resolvedArea,
-          source_citation: postPayload.sourceCitation,
-          duration_seconds: postPayload.durationSeconds,
-          status: postPayload.status,
-          is_breaking: postPayload.isBreaking,
-          admin_review_status: postPayload.adminReviewStatus,
-          admin_payout_amount: postPayload.adminPayoutAmount,
-          price_award: postPayload.priceAward,
-          rpm_rate: postPayload.rpmRate,
-          created_at: postPayload.createdAt
-        })
+        body: JSON.stringify(postPayload)
       });
-      if (supaRes.ok) {
-        const rows = await supaRes.json();
-        if (Array.isArray(rows) && rows[0]) {
-          console.log('[apiClient.createPost] Supabase direct insert successful:', rows[0].id);
+      if (apiRes.ok) {
+        const apiData = await apiRes.json();
+        if (apiData?.data) {
+          finalCreatedPost = apiData.data as VideoPost;
         }
-      } else {
-        const errText = await supaRes.text();
-        console.warn('[apiClient.createPost] Supabase insert warning:', errText);
       }
     } catch (e) {
-      console.warn('[apiClient.createPost] Supabase direct create warning:', e);
+      console.warn('[apiClient.createPost] Backend API warning, trying direct REST:', e);
     }
 
-    // 2. Also send to Backend API in background so backend memory cache stays updated
-    try {
-      fetch(`${API_BASE}/posts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(postPayload)
-      }).catch(() => {});
-    } catch {}
+    // 2. Fallback direct write to Supabase REST only if backend API failed (never auto-credits points)
+    if (!finalCreatedPost) {
+      try {
+        const supaRes = await fetch(`${SUPABASE_REST_URL}/video_posts`, {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates,return=representation'
+          },
+          body: JSON.stringify({
+            id: postPayload.id,
+            creator_id: postPayload.creatorId,
+            creator_name: postPayload.creatorName,
+            creator_handle: postPayload.creatorHandle,
+            creator_avatar: postPayload.creatorAvatar,
+            creator_verified: postPayload.creatorVerified,
+            type: postPayload.type,
+            media_url: postPayload.mediaUrl,
+            thumbnail_url: postPayload.thumbnailUrl,
+            headline: postPayload.headline,
+            caption: postPayload.caption,
+            category: postPayload.category,
+            location: postPayload.location,
+            location_id: resolvedLocId,
+            district: resolvedDistrict,
+            taluk: resolvedTaluk,
+            area: resolvedArea,
+            source_citation: postPayload.sourceCitation,
+            duration_seconds: postPayload.durationSeconds,
+            status: 'in_review',
+            is_breaking: postPayload.isBreaking,
+            admin_review_status: 'pending_review',
+            admin_payout_amount: 0,
+            price_award: 0,
+            points_awarded: 0,
+            reward_amount_inr: 0,
+            reward_credited: false,
+            rpm_rate: postPayload.rpmRate,
+            created_at: postPayload.createdAt
+          })
+        });
+        if (supaRes.ok) {
+          const rows = await supaRes.json();
+          if (Array.isArray(rows) && rows[0]) {
+            finalCreatedPost = mapSupabasePostRow(rows[0]);
+          }
+        }
+      } catch (e) {
+        console.warn('[apiClient.createPost] Supabase fallback create warning:', e);
+      }
+    }
+
+    const resolvedPost = (finalCreatedPost || postPayload) as VideoPost;
 
     // 3. Dispatch broadcast event for immediate cross-tab/local sync
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('spotlight_posts_synced', { detail: postPayload }));
+      window.dispatchEvent(new CustomEvent('spotlight_posts_synced', { detail: resolvedPost }));
+      if (resolvedPost.rewardCredited) {
+        window.dispatchEvent(new CustomEvent('lp:wallet-updated', { detail: { userId: resolvedPost.creatorId } }));
+      }
     }
 
-    return postPayload as VideoPost;
+    return resolvedPost;
   },
 
   async updatePost(postId: string, updates: Partial<VideoPost>): Promise<VideoPost> {
     try {
+      const token = getAuthToken();
       const res = await fetch(`${API_BASE}/posts/${postId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(updates)
       });
       if (!res.ok) {
@@ -314,6 +380,9 @@ export const apiClient = {
         return { id: postId, ...updates } as VideoPost;
       }
       const data = await res.json();
+      if (typeof window !== 'undefined' && (updates.adminReviewStatus === 'verified_approved' || updates.adminReviewStatus === 'bounty_awarded' || updates.adminReviewStatus === 'rejected')) {
+        window.dispatchEvent(new CustomEvent('lp:wallet-updated'));
+      }
       return data.data || ({ id: postId, ...updates } as VideoPost);
     } catch (err) {
       console.warn('[apiClient.updatePost] Network error updating post:', err);
@@ -402,12 +471,19 @@ export const apiClient = {
     updates?: Partial<VideoPost>;
   }): Promise<{ success: boolean; count: number; message?: string }> {
     try {
+      const token = getAuthToken();
       const res = await fetch(`${API_BASE}/posts/bulk-update`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(params)
       });
       const data = await res.json();
+      if (data?.success && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('lp:wallet-updated'));
+      }
       return data;
     } catch (err) {
       console.warn('[apiClient.bulkUpdatePosts] Network error:', err);
@@ -483,14 +559,18 @@ export const apiClient = {
     return data.data;
   },
 
-  async getWallet(userId?: string): Promise<{ wallet: Wallet; transactions: any[] }> {
-    const token = localStorage.getItem('spotlight_auth_token') || localStorage.getItem('localpulse_auth_token');
+  async getWallet(userId?: string): Promise<{ wallet: Wallet; transactions: Transaction[]; rewardSettings?: CreatorRewardSettings }> {
+    const token = getAuthToken();
     const url = userId ? `${API_BASE}/wallet?userId=${encodeURIComponent(userId)}` : `${API_BASE}/wallet`;
     const res = await fetch(url, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
     const data = await res.json();
-    return { wallet: data.data, transactions: data.transactions || [] };
+    return {
+      wallet: data.data,
+      transactions: data.transactions || [],
+      rewardSettings: data.rewardSettings
+    };
   },
 
   async redeemPoints(payload: {
@@ -506,8 +586,8 @@ export const apiClient = {
     userName?: string;
     userHandle?: string;
     userEmail?: string;
-  }): Promise<{ success: boolean; message: string; data?: Wallet; error?: string }> {
-    const token = localStorage.getItem('spotlight_auth_token') || localStorage.getItem('localpulse_auth_token');
+  }): Promise<{ success: boolean; message: string; data?: Wallet; error?: string; rewardAmountInr?: number }> {
+    const token = getAuthToken();
     const res = await fetch(`${API_BASE}/wallet/redeem`, {
       method: 'POST',
       headers: {
@@ -520,15 +600,22 @@ export const apiClient = {
   },
 
   async getAdminRedemptions(): Promise<any[]> {
-    const res = await fetch(`${API_BASE}/admin/redemptions`);
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/admin/redemptions`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
     const data = await res.json();
     return data.data || [];
   },
 
   async updateRedemptionStatus(id: string, status: string, adminNotes?: string): Promise<boolean> {
+    const token = getAuthToken();
     const res = await fetch(`${API_BASE}/admin/redemptions/${encodeURIComponent(id)}/status`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
       body: JSON.stringify({ status, adminNotes })
     });
     const data = await res.json();
@@ -536,7 +623,7 @@ export const apiClient = {
   },
 
   async requestPayout(amount: number, method: string): Promise<any> {
-    const token = localStorage.getItem('spotlight_auth_token') || localStorage.getItem('localpulse_auth_token');
+    const token = getAuthToken();
     const res = await fetch(`${API_BASE}/wallet/payout`, {
       method: 'POST',
       headers: {
@@ -546,6 +633,135 @@ export const apiClient = {
       body: JSON.stringify({ amount, method })
     });
     return res.json();
+  },
+
+  // --- CREATOR REWARD CONFIGURATION, ATOMIC APPROVAL & ADMIN REPORTS ---
+  async getRewardSettings(): Promise<CreatorRewardSettings> {
+    try {
+      const res = await fetch(`${API_BASE}/reward-settings`);
+      const data = await res.json();
+      if (data?.success && data?.data) return data.data;
+    } catch {}
+    return {
+      id: 'default',
+      pointsPerVideo: 100,
+      conversionPoints: 100,
+      conversionAmountInr: 2,
+      minRedemptionPoints: 100
+    };
+  },
+
+  async getAdminRewardSettings(): Promise<CreatorRewardSettings> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/admin/reward-settings`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to load reward settings');
+    }
+    return data.data;
+  },
+
+  async updateAdminRewardSettings(payload: {
+    pointsPerVideo: number;
+    conversionPoints: number;
+    conversionAmountInr: number;
+    minRedemptionPoints?: number;
+  }): Promise<{ success: boolean; data: CreatorRewardSettings; message?: string }> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/admin/reward-settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to save reward settings');
+    }
+    return data;
+  },
+
+  async approvePostWithReward(
+    postId: string,
+    payload?: {
+      adminDesk?: string;
+      pointsOverride?: number | null;
+      bountyPoints?: number;
+      isBreaking?: boolean;
+      rpmRate?: number;
+      sourceCitation?: string;
+      location?: any;
+    }
+  ): Promise<{
+    success: boolean;
+    alreadyCredited?: boolean;
+    creditedPoints?: number;
+    rewardAmountInr?: number;
+    data?: VideoPost;
+    wallet?: Wallet;
+    transaction?: Transaction;
+    message?: string;
+    error?: string;
+  }> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/admin/posts/${encodeURIComponent(postId)}/approve`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json();
+    if (data?.success && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('lp:wallet-updated', { detail: { userId: data?.data?.creatorId } }));
+    }
+    return data;
+  },
+
+  async rejectPostWithReward(
+    postId: string,
+    payload?: { reason?: string; status?: string; reviewStatus?: 'rejected' | 'pending_review' }
+  ): Promise<{
+    success: boolean;
+    reversed?: boolean;
+    reversedPoints?: number;
+    reversedInr?: number;
+    data?: VideoPost;
+    wallet?: Wallet;
+    message?: string;
+    error?: string;
+  }> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/admin/posts/${encodeURIComponent(postId)}/reject`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json();
+    if (data?.success && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('lp:wallet-updated', { detail: { userId: data?.data?.creatorId } }));
+    }
+    return data;
+  },
+
+  async getAdminRewardReports(): Promise<AdminRewardReportData> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/admin/reward-reports`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to load reward reports');
+    }
+    return data.data;
   },
 
   async getComments(postId: string): Promise<Comment[]> {

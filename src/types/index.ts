@@ -152,6 +152,23 @@ export interface VideoPost {
   adminDisbursedDate?: string;
   adminReviewerDesk?: string; // e.g. "Chennai & Tiruvallur Admin Bureau"
   rejectionReason?: string;
+  pointsAwarded?: number;
+  rewardAmountInr?: number;
+  rewardConversionPoints?: number;
+  rewardConversionAmountInr?: number;
+  rewardTransactionId?: string;
+  rewardCredited?: boolean;
+  creditedAt?: string;
+}
+
+export interface CreatorRewardSettings {
+  id: string;
+  pointsPerVideo: number;
+  conversionPoints: number;
+  conversionAmountInr: number;
+  minRedemptionPoints: number;
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export interface ViewRecord {
@@ -171,6 +188,12 @@ export interface Wallet {
   balance: number;
   lifetimeEarnings: number;
   thisMonthEarnings: number;
+  availablePoints?: number;
+  lifetimePoints?: number;
+  monthlyPoints?: number;
+  availableRewardInr?: number;
+  lifetimeRewardInr?: number;
+  approvedVideosCount?: number;
   nextPayoutDate: string;
   payoutMethod: string | null;
   qualifiedViewsTotal: number;
@@ -179,14 +202,69 @@ export interface Wallet {
 export interface Transaction {
   id: string;
   walletId: string;
-  type: 'admin_payout' | 'bounty' | 'earning' | 'payout' | 'tip' | 'adjustment';
+  type: 'admin_payout' | 'bounty' | 'earning' | 'payout' | 'tip' | 'adjustment' | 'video_approval' | 'reversal' | 'redemption';
   amount: number;
   relatedPostId?: string | null;
   relatedPostTitle?: string;
-  status: 'pending' | 'completed' | 'failed';
+  status: 'pending' | 'completed' | 'failed' | 'credited' | 'reversed';
   createdAt: string;
   method?: string;
   adminDesk?: string;
+  pointsCredited?: number;
+  conversionPoints?: number;
+  conversionAmountInr?: number;
+  rewardAmountInr?: number;
+  transactionType?: string;
+  transactionStatus?: string;
+  notes?: string;
+}
+
+export interface AdminRewardReportData {
+  settings: CreatorRewardSettings;
+  summary: {
+    totalApprovedVideos: number;
+    totalPointsDistributed: number;
+    totalRewardsInr: number;
+    totalRedeemedPoints: number;
+    totalRedeemedInr: number;
+    totalCreatorsWithRewards: number;
+  };
+  creators: Array<{
+    creatorId: string;
+    creatorName: string;
+    creatorHandle: string;
+    creatorEmail: string;
+    approvedVideosCount: number;
+    availablePoints: number;
+    lifetimePoints: number;
+    monthlyPoints: number;
+    availableRewardInr: number;
+    lifetimeRewardInr: number;
+  }>;
+  monthlyDistribution: Array<{
+    month: string;
+    approvedVideos: number;
+    pointsDistributed: number;
+    rewardsInr: number;
+  }>;
+  transactions: Array<{
+    transactionId: string;
+    creatorId: string;
+    creatorName: string;
+    creatorHandle: string;
+    videoId?: string | null;
+    videoTitle?: string | null;
+    pointsCredited: number;
+    conversionPoints: number;
+    conversionAmountInr: number;
+    rewardAmountInr: number;
+    transactionType: string;
+    transactionStatus: string;
+    adminDesk?: string;
+    approvedBy?: string;
+    notes?: string;
+    createdAt: string;
+  }>;
 }
 
 export type RadiusFilter = 1 | 5 | 25 | 100; // in km (100 = district-wide)

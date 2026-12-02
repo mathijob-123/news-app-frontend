@@ -22,7 +22,7 @@ import {
   Phone
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import type { User, Wallet, Transaction, VideoPost } from '../../types';
+import type { User, Wallet, Transaction, VideoPost, CreatorRewardSettings } from '../../types';
 import {
   BASE_RPM,
   MIN_PAYOUT_THRESHOLD,
@@ -32,6 +32,14 @@ import {
 } from '../../services/monetizationEngine';
 import { apiClient } from '../../services/apiClient';
 import { saveWallet } from '../../services/storageService';
+
+const DEFAULT_REWARD_SETTINGS: CreatorRewardSettings = {
+  id: 'default',
+  pointsPerVideo: 100,
+  conversionPoints: 100,
+  conversionAmountInr: 2,
+  minRedemptionPoints: 100
+};
 
 interface MonetizationScreenProps {
   user: User;
@@ -57,6 +65,7 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
   const [activeTab, setActiveTab] = useState<'dashboard' | 'simulator' | 'history'>('dashboard');
   const [liveWallet, setLiveWallet] = useState<Wallet>(wallet);
   const [liveTransactions, setLiveTransactions] = useState<Transaction[]>(transactions);
+  const [rewardSettings, setRewardSettings] = useState<CreatorRewardSettings>(DEFAULT_REWARD_SETTINGS);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Synchronize with incoming props
@@ -68,18 +77,26 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
     setLiveTransactions(transactions);
   }, [transactions]);
 
-  // Live fetch fresh wallet directly from backend/Supabase
+  // Live fetch fresh wallet & backend reward config directly from backend/Supabase
   const fetchFreshWallet = useCallback(async () => {
     if (!user?.id) return;
     setIsRefreshing(true);
     try {
-      const res = await apiClient.getWallet(user.id);
+      const [res, settingsRes] = await Promise.all([
+        apiClient.getWallet(user.id),
+        apiClient.getRewardSettings().catch(() => null)
+      ]);
       if (res?.wallet) {
         setLiveWallet(res.wallet);
         saveWallet(res.wallet);
       }
-      if (res?.transactions && res.transactions.length > 0) {
+      if (res?.transactions) {
         setLiveTransactions(res.transactions);
+      }
+      if (res?.rewardSettings) {
+        setRewardSettings(res.rewardSettings);
+      } else if (settingsRes) {
+        setRewardSettings(settingsRes);
       }
     } catch (err) {
       console.warn('Failed to fetch fresh wallet:', err);
@@ -90,6 +107,22 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
 
   useEffect(() => {
     fetchFreshWallet();
+    const handleWalletEvent = () => {
+      fetchFreshWallet();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchFreshWallet();
+      }
+    };
+    window.addEventListener('lp:wallet-updated', handleWalletEvent);
+    window.addEventListener('focus', handleWalletEvent);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('lp:wallet-updated', handleWalletEvent);
+      window.removeEventListener('focus', handleWalletEvent);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [fetchFreshWallet]);
 
   // Redemption Form State
@@ -109,13 +142,14 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
 
   useEffect(() => {
     if (showWithdrawModal) {
-      setWithdrawAmount(liveWallet.balance > 0 ? String(Math.round(liveWallet.balance)) : '500');
+      const availPts = liveWallet.availablePoints ?? Math.round(liveWallet.balance || 0);
+      setWithdrawAmount(availPts > 0 ? String(Math.round(availPts)) : String(rewardSettings.minRedemptionPoints || 100));
       setAccountHolderName(user.displayName || '');
       setPhone(user.phone || '');
       setFormError(null);
       setPayoutFeedback(null);
     }
-  }, [showWithdrawModal, liveWallet.balance, user.displayName, user.phone]);
+  }, [showWithdrawModal, liveWallet.balance, liveWallet.availablePoints, rewardSettings.minRedemptionPoints, user.displayName, user.phone]);
 
   // Simulator state
   const [simViews, setSimViews] = useState(25000);
@@ -123,6 +157,28 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
   const [simTier, setSimTier] = useState<'bronze' | 'silver' | 'gold'>('silver');
 
   const tierProgress = getTierProgress(liveWallet.qualifiedViewsTotal);
+
+  const availablePoints = Math.round(liveWallet.availablePoints ?? liveWallet.balance ?? 0);
+  const lifetimePoints = Math.round(liveWallet.lifetimePoints ?? liveWallet.lifetimeEarnings ?? 0);
+  const monthlyPoints = Math.round(liveWallet.monthlyPoints ?? liveWallet.thisMonthEarnings ?? 0);
+  const availableRewardInr = Number(
+    (liveWallet.availableRewardInr !== undefined
+      ? liveWallet.availableRewardInr
+      : (availablePoints / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr
+    ).toFixed(2)
+  );
+  const approvedPostsCount = userPosts.filter(
+    (p) => p.adminReviewStatus === 'verified_approved' || p.adminReviewStatus === 'bounty_awarded'
+  ).length;
+  const qualifiedVideosCount = Math.max(liveWallet.approvedVideosCount ?? 0, approvedPostsCount);
+  const minRedemptionInr = Number(
+    ((rewardSettings.minRedemptionPoints / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr).toFixed(2)
+  );
+  const parsedWithdrawPts = Math.max(0, parseFloat(withdrawAmount || '0') || 0);
+  const previewWithdrawInr =
+    availablePoints > 0 && availableRewardInr > 0 && parsedWithdrawPts <= availablePoints
+      ? Number(((availableRewardInr * (parsedWithdrawPts / availablePoints))).toFixed(2))
+      : Number(((parsedWithdrawPts / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr).toFixed(2));
 
   const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -333,8 +389,19 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                   Available Points
                 </span>
                 <div style={{ fontSize: '30px', fontWeight: 800, margin: '2px 0 4px', letterSpacing: '-0.02em' }}>
-                  {Math.round(liveWallet.balance).toLocaleString('en-IN')}{' '}
+                  {availablePoints.toLocaleString('en-IN')}{' '}
                   <span style={{ fontSize: '18px', fontWeight: 600 }}>Points</span>
+                </div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.16)', padding: '4px 10px', borderRadius: '8px', marginTop: '2px' }}>
+                  <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em', opacity: 0.9, fontWeight: 700 }}>
+                    Available Reward:
+                  </span>
+                  <span style={{ fontSize: '15px', fontWeight: 800 }}>
+                    ₹{availableRewardInr.toLocaleString('en-IN')}
+                  </span>
+                  <span style={{ fontSize: '10px', opacity: 0.85 }}>
+                    ({rewardSettings.conversionPoints} pts = ₹{rewardSettings.conversionAmountInr})
+                  </span>
                 </div>
               </div>
               <button
@@ -366,24 +433,26 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                 gap: '8px 12px',
                 paddingTop: '10px',
                 borderTop: '1px solid rgba(255, 255, 255, 0.25)',
-                marginTop: '6px'
+                marginTop: '10px'
               }}
             >
               <div>
-                <div style={{ fontSize: '10px', opacity: 0.85 }}>Lifetime Points</div>
-                <div style={{ fontSize: '14px', fontWeight: 700 }}>{Math.round(liveWallet.lifetimeEarnings).toLocaleString('en-IN')} Pts</div>
+                <div style={{ fontSize: '10px', opacity: 0.85, textTransform: 'uppercase', fontWeight: 700 }}>Lifetime Points</div>
+                <div style={{ fontSize: '14px', fontWeight: 700 }}>{lifetimePoints.toLocaleString('en-IN')} Pts</div>
               </div>
               <div>
-                <div style={{ fontSize: '10px', opacity: 0.85 }}>This Month</div>
-                <div style={{ fontSize: '14px', fontWeight: 700 }}>{Math.round(liveWallet.thisMonthEarnings).toLocaleString('en-IN')} Pts</div>
+                <div style={{ fontSize: '10px', opacity: 0.85, textTransform: 'uppercase', fontWeight: 700 }}>This Month</div>
+                <div style={{ fontSize: '14px', fontWeight: 700 }}>{monthlyPoints.toLocaleString('en-IN')} Pts</div>
               </div>
               <div>
-                <div style={{ fontSize: '10px', opacity: 0.85 }}>Qualified Views</div>
-                <div style={{ fontSize: '13px', fontWeight: 700 }}>{liveWallet.qualifiedViewsTotal.toLocaleString('en-IN')}</div>
+                <div style={{ fontSize: '10px', opacity: 0.85, textTransform: 'uppercase', fontWeight: 700 }}>Qualified Videos</div>
+                <div style={{ fontSize: '13px', fontWeight: 700 }}>{qualifiedVideosCount.toLocaleString('en-IN')} Videos</div>
               </div>
               <div>
-                <div style={{ fontSize: '10px', opacity: 0.85 }}>Next Redemption</div>
-                <div style={{ fontSize: '11px', fontWeight: 700 }}>Instant via Admin</div>
+                <div style={{ fontSize: '10px', opacity: 0.85, textTransform: 'uppercase', fontWeight: 700 }}>Next Redemption</div>
+                <div style={{ fontSize: '11px', fontWeight: 700 }}>
+                  Min {rewardSettings.minRedemptionPoints.toLocaleString('en-IN')} Pts (₹{minRedemptionInr.toLocaleString('en-IN')})
+                </div>
               </div>
             </div>
           </div>
@@ -473,7 +542,25 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
               </div>
             ) : (
               userPosts.map((post) => {
-                const totalPaid = (post.adminPayoutAmount || 0) + (post.adminBountyAwarded || 0);
+                const isApproved =
+                  post.adminReviewStatus === 'verified_approved' ||
+                  post.adminReviewStatus === 'bounty_awarded';
+                const isRejected = post.adminReviewStatus === 'rejected';
+                const totalPaidPoints = isApproved
+                  ? Math.round(
+                      post.pointsAwarded ??
+                        ((post.adminPayoutAmount || 0) + (post.adminBountyAwarded || 0))
+                    )
+                  : 0;
+                const earnedInr = isApproved
+                  ? Number(
+                      (post.rewardAmountInr !== undefined && post.rewardAmountInr > 0
+                        ? post.rewardAmountInr
+                        : (totalPaidPoints / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr
+                      ).toFixed(2)
+                    )
+                  : 0;
+                const displayViews = Number(post.viewCount || post.qualifiedViewCount || 0);
                 return (
                   <div
                     key={post.id}
@@ -519,7 +606,7 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                         <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: '3px' }}>
                           <MapPin size={11} color="var(--brand-primary)" />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {post.location.neighborhood || post.location.placeName}
+                            {post.location?.neighborhood || post.location?.placeName || 'Local Hub'}
                           </span>
                         </div>
                       </div>
@@ -538,7 +625,7 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <span style={{ color: 'var(--color-success)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                           <CheckCircle2 size={12} />
-                          <span>{post.qualifiedViewCount.toLocaleString('en-IN')} views</span>
+                          <span>{displayViews.toLocaleString('en-IN')} views</span>
                         </span>
 
                         {post.adminReviewStatus === 'bounty_awarded' ? (
@@ -577,6 +664,24 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                             <CheckCircle2 size={10} />
                             <span>Approved</span>
                           </span>
+                        ) : isRejected ? (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              background: '#fef2f2',
+                              color: '#dc2626',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            <AlertCircle size={10} />
+                            <span>Rejected</span>
+                          </span>
                         ) : (
                           <span
                             style={{
@@ -593,13 +698,18 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                             }}
                           >
                             <Clock size={10} />
-                            <span>In Review</span>
+                            <span>Pending Review</span>
                           </span>
                         )}
                       </div>
 
-                      <div style={{ fontWeight: 800, fontSize: '13px', color: 'var(--brand-primary)', flexShrink: 0 }}>
-                        {Math.round(totalPaid)} Points
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: '13px', color: totalPaidPoints > 0 ? 'var(--brand-primary)' : 'var(--text-tertiary)' }}>
+                          {totalPaidPoints.toLocaleString('en-IN')} Points
+                        </div>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: earnedInr > 0 ? '#059669' : 'var(--text-tertiary)' }}>
+                          ₹{earnedInr.toLocaleString('en-IN')} Reward
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -681,7 +791,14 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                 {formatINR(totalSimulatedEarnings)}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                Guaranteed by LocalPulse Bureau Admin Treasury
+                Active Video Approval Rate: {rewardSettings.pointsPerVideo} Points / Approved Video • {rewardSettings.conversionPoints} Points = ₹{rewardSettings.conversionAmountInr}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap', marginTop: '10px', fontSize: '11px', fontWeight: 700, color: '#9a3412' }}>
+                <span>1 Video = {rewardSettings.pointsPerVideo} Pts (₹{Number(((rewardSettings.pointsPerVideo / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr).toFixed(2))})</span>
+                <span>•</span>
+                <span>5 Videos = {(rewardSettings.pointsPerVideo * 5).toLocaleString('en-IN')} Pts (₹{Number((((rewardSettings.pointsPerVideo * 5) / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr).toFixed(2))})</span>
+                <span>•</span>
+                <span>50 Videos = {(rewardSettings.pointsPerVideo * 50).toLocaleString('en-IN')} Pts (₹{Number((((rewardSettings.pointsPerVideo * 50) / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr).toFixed(2))})</span>
               </div>
             </div>
           </div>
@@ -692,9 +809,9 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
       {activeTab === 'history' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '4px' }}>
-            Admin Treasury UPI Disbursement Receipts
+            Reward Credits &amp; Redemption History ({liveTransactions.length})
           </div>
-          {transactions.length === 0 ? (
+          {liveTransactions.length === 0 ? (
             <div
               style={{
                 background: '#ffffff',
@@ -730,60 +847,71 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
               </p>
             </div>
           ) : (
-            transactions.map((tx) => (
-              <div
-                key={tx.id}
-                style={{
-                  background: '#ffffff',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '10px',
-                  padding: '12px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '8px',
-                      background: tx.type === 'bounty' ? '#ecfdf5' : tx.type === 'admin_payout' ? '#fff7ed' : '#eff6ff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: tx.type === 'bounty' ? '#059669' : tx.type === 'admin_payout' ? '#ea580c' : '#2563eb'
-                    }}
-                  >
-                    {tx.type === 'bounty' ? <Award size={16} /> : tx.type === 'admin_payout' ? <Building2 size={16} /> : <Download size={16} />}
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '12px', color: 'var(--text-primary)' }}>
-                      {tx.type === 'bounty'
-                        ? `Admin Breaking Bounty: ${tx.relatedPostTitle || 'Exclusive Video'}`
-                        : tx.type === 'admin_payout'
-                        ? `Admin Video Grant: ${tx.relatedPostTitle || 'Reel Watch Session'}`
-                        : tx.type === 'payout'
-                        ? `Transfer to ${tx.method || 'UPI'}`
-                        : `Tip: ${tx.relatedPostTitle || 'Viewer Support'}`}
-                    </div>
-                    <div style={{ fontSize: '10px', color: 'var(--text-tertiary)' }}>
-                      {new Date(tx.createdAt).toLocaleDateString('en-IN')} • {tx.adminDesk || 'Chennai Admin Treasury'} • UTR #{tx.id.slice(-6)}
-                    </div>
-                  </div>
-                </div>
+            liveTransactions.map((tx) => {
+              const txPts = Math.round(tx.pointsCredited ?? tx.amount ?? 0);
+              const txInr = Number(
+                (tx.rewardAmountInr !== undefined
+                  ? tx.rewardAmountInr
+                  : (txPts / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr
+                ).toFixed(2)
+              );
+              const isDebit = txPts < 0 || tx.type === 'payout' || tx.transactionType === 'reversal' || tx.transactionType === 'redemption';
+              return (
                 <div
+                  key={tx.id}
                   style={{
-                    fontWeight: 700,
-                    fontSize: '13px',
-                    color: tx.type === 'payout' ? 'var(--text-primary)' : 'var(--color-success)'
+                    background: '#ffffff',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: '10px',
+                    padding: '12px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px'
                   }}
                 >
-                  {tx.type === 'payout' ? '-' : '+'}{formatINR(tx.amount)}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: '32px',
+                        height: '32px',
+                        borderRadius: '8px',
+                        background: isDebit ? '#fef2f2' : tx.type === 'bounty' ? '#ecfdf5' : '#fff7ed',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        color: isDebit ? '#dc2626' : tx.type === 'bounty' ? '#059669' : '#ea580c'
+                      }}
+                    >
+                      {tx.type === 'bounty' ? <Award size={16} /> : tx.type === 'admin_payout' ? <Building2 size={16} /> : <Download size={16} />}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: '12px', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {tx.relatedPostTitle || 'Creator Reward Transaction'}
+                      </div>
+                      <div style={{ fontSize: '10px', color: 'var(--text-tertiary)' }}>
+                        {new Date(tx.createdAt).toLocaleDateString('en-IN')} • {tx.method || `${rewardSettings.conversionPoints} Pts = ₹${rewardSettings.conversionAmountInr}`} • #{String(tx.id).slice(-6)}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: '13px',
+                        color: isDebit ? '#dc2626' : 'var(--color-success)'
+                      }}
+                    >
+                      {txPts >= 0 && !isDebit ? '+' : ''}{txPts.toLocaleString('en-IN')} Pts
+                    </div>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: isDebit ? '#dc2626' : '#059669' }}>
+                      {txInr >= 0 && !isDebit ? '+' : '-'}₹{Math.abs(txInr).toLocaleString('en-IN')}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -847,12 +975,12 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                     <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                      Points to Redeem (1 Point = ₹1)
+                      Points to Redeem ({rewardSettings.conversionPoints} Points = ₹{rewardSettings.conversionAmountInr})
                     </label>
-                    {liveWallet.balance > 0 && (
+                    {availablePoints > 0 && (
                       <button
                         type="button"
-                        onClick={() => setWithdrawAmount(String(Math.round(liveWallet.balance)))}
+                        onClick={() => setWithdrawAmount(String(availablePoints))}
                         style={{
                           fontSize: '11px',
                           fontWeight: 700,
@@ -864,7 +992,7 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                           cursor: 'pointer'
                         }}
                       >
-                        Redeem All ({Math.round(liveWallet.balance)} Pts)
+                        Redeem All ({availablePoints.toLocaleString('en-IN')} Pts)
                       </button>
                     )}
                   </div>
@@ -872,12 +1000,12 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                   <div style={{ position: 'relative' }}>
                     <input
                       type="number"
-                      min="1"
-                      max={liveWallet.balance}
+                      min={1}
+                      max={availablePoints}
                       step="1"
                       value={withdrawAmount}
                       onChange={(e) => setWithdrawAmount(e.target.value)}
-                      placeholder="e.g. 1000"
+                      placeholder="e.g. 500"
                       required
                       style={{
                         width: '100%',
@@ -893,8 +1021,8 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                     />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-tertiary)', marginTop: '4px' }}>
-                    <span>Available: <b>{Math.round(liveWallet.balance).toLocaleString('en-IN')} Points</b></span>
-                    <span>Payout Amount: <b>₹{parseFloat(withdrawAmount || '0').toLocaleString('en-IN')}</b></span>
+                    <span>Available: <b>{availablePoints.toLocaleString('en-IN')} Points</b></span>
+                    <span>Payout Amount: <b>₹{previewWithdrawInr.toLocaleString('en-IN')}</b></span>
                   </div>
                 </div>
 
@@ -1240,7 +1368,7 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
                   <span>
                     {isSubmitting
                       ? 'Submitting Redemption...'
-                      : `Confirm ₹${parseFloat(withdrawAmount || '0').toLocaleString('en-IN')} ${methodType === 'upi' ? 'UPI' : 'Bank'} Transfer`}
+                      : `Confirm ₹${previewWithdrawInr.toLocaleString('en-IN')} ${methodType === 'upi' ? 'UPI' : 'Bank'} Transfer`}
                   </span>
                 </button>
               </form>
