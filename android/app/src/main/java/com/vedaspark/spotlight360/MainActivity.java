@@ -1,11 +1,13 @@
 package com.vedaspark.spotlight360;
 
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -16,73 +18,113 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // Switch immediately from splash screen theme to regular theme
+        // Force Light UI mode so OS Dark Mode never flips status/nav bar icons invisible (white-on-white)
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
         setTheme(R.style.AppTheme_NoActionBar);
         super.onCreate(savedInstanceState);
 
-        try {
-            Window window = getWindow();
-
-            // Clear translucent status bar to prevent webview from rendering behind status bar
-            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-
-            // Clean solid white status bar & navigation bar
-            window.setStatusBarColor(Color.WHITE);
-            window.setNavigationBarColor(Color.WHITE);
-
-            // Dark icons for status bar and navigation bar
-            WindowInsetsControllerCompat insetsController =
-                WindowCompat.getInsetsController(window, window.getDecorView());
-            if (insetsController != null) {
-                insetsController.setAppearanceLightStatusBars(true);
-                insetsController.setAppearanceLightNavigationBars(true);
-            }
-
-            // Enforce decor fits system windows so app never renders underneath status bar on ANY phone
-            WindowCompat.setDecorFitsSystemWindows(window, true);
-
-            // Apply insets listener to ensure root content is strictly within safe display boundaries
-            View contentView = findViewById(android.R.id.content);
-            if (contentView != null) {
-                contentView.setFitsSystemWindows(true);
-                ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
-                    Insets insets = windowInsets.getInsets(
-                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                    );
-                    v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-                    return windowInsets;
-                });
-                ViewCompat.requestApplyInsets(contentView);
-            }
-
-            // Webview settings, fitsSystemWindows, media and storage optimization
-            configureWebViewMediaSettings(true);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        applySystemBarVisibility();
+        setupSafeAreaInsets();
+        configureWebViewMediaSettings();
     }
 
     @Override
     public void onStart() {
         super.onStart();
-        configureWebViewMediaSettings(false);
+        applySystemBarVisibility();
+        configureWebViewMediaSettings();
     }
 
-    private void configureWebViewMediaSettings(boolean applyInsets) {
+    @Override
+    public void onResume() {
+        super.onResume();
+        applySystemBarVisibility();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applySystemBarVisibility();
+        }
+    }
+
+    private void applySystemBarVisibility() {
+        try {
+            Window window = getWindow();
+            View decorView = window.getDecorView();
+
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+
+            // Keep root window background solid white for crisp contrast with dark system bar icons
+            decorView.setBackgroundColor(Color.WHITE);
+
+            // Status bar: white background + dark icons (supported on API 23+, minSdk is 24)
+            window.setStatusBarColor(Color.WHITE);
+
+            // Navigation bar (3-button / gesture): white + dark icons on API 27+; dark + white icons on API 24-26
+            boolean supportsLightNavBar = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1;
+            window.setNavigationBarColor(supportsLightNavBar ? Color.WHITE : Color.parseColor("#0F172A"));
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.setNavigationBarDividerColor(Color.parseColor("#E2E8F0"));
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(false);
+            }
+
+            // Place app strictly between status bar and navigation bar (never overlap or hide)
+            WindowCompat.setDecorFitsSystemWindows(window, true);
+
+            WindowInsetsControllerCompat insetsController =
+                WindowCompat.getInsetsController(window, decorView);
+            if (insetsController != null) {
+                insetsController.show(WindowInsetsCompat.Type.systemBars());
+                insetsController.setAppearanceLightStatusBars(true);
+                insetsController.setAppearanceLightNavigationBars(supportsLightNavBar);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void setupSafeAreaInsets() {
+        try {
+            View contentView = findViewById(android.R.id.content);
+            if (contentView != null) {
+                contentView.setBackgroundColor(Color.WHITE);
+                ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
+                    Insets insets = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                    );
+                    v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                    return WindowInsetsCompat.CONSUMED;
+                });
+                ViewCompat.requestApplyInsets(contentView);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void configureWebViewMediaSettings() {
         try {
             if (this.bridge != null && this.bridge.getWebView() != null) {
                 View webView = this.bridge.getWebView();
-                if (applyInsets) {
-                    webView.setFitsSystemWindows(true);
-                }
+                webView.setFitsSystemWindows(false);
                 WebSettings settings = this.bridge.getWebView().getSettings();
                 settings.setMediaPlaybackRequiresUserGesture(false);
                 settings.setDomStorageEnabled(true);
                 settings.setDatabaseEnabled(true);
                 settings.setAllowFileAccess(true);
                 settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    settings.setForceDark(WebSettings.FORCE_DARK_OFF);
+                }
             }
         } catch (Exception e) {
             e.printStackTrace();
