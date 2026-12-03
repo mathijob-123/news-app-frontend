@@ -474,9 +474,32 @@ export const MonetizationScreen: React.FC<MonetizationScreenProps> = ({
               </h4>
             </div>
             <p style={{ fontSize: '11px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-              LocalPulse bureau admins directly finance short-video news reels to guarantee verified, on-ground reporting in Chennai & Tiruvallur Districts.
+              Earn <b>{rewardSettings.pointsPerVideo} Points (₹{Number(((rewardSettings.pointsPerVideo / Math.max(1, rewardSettings.conversionPoints)) * rewardSettings.conversionAmountInr).toFixed(2))})</b> per video once approved by Bureau Admin. Pending or rejected uploads receive 0 points.
             </p>
           </div>
+
+          {userPosts.some((p) => p.adminReviewStatus === 'pending_review' || (!p.adminReviewStatus && p.status === 'in_review')) && (
+            <div
+              style={{
+                background: '#fff7ed',
+                border: '1px solid #fed7aa',
+                borderRadius: '10px',
+                padding: '10px 12px',
+                fontSize: '11px',
+                fontWeight: 600,
+                color: '#9a3412',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}
+            >
+              <Clock size={15} color="#ea580c" style={{ flexShrink: 0 }} />
+              <span>
+                {userPosts.filter((p) => p.adminReviewStatus === 'pending_review' || (!p.adminReviewStatus && p.status === 'in_review')).length}{' '}
+                video(s) pending Admin review — Available Points will update automatically once an Admin approves them.
+              </span>
+            </div>
+          )}
 
           {/* Per-Video Performance Cards (Mobile-First Responsive) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

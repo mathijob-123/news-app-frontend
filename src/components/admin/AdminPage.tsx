@@ -24,6 +24,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       return { id: authUser.id, name: authUser.displayName, role: 'SuperAdmin' };
     }
     try {
+      const hasJwt = Boolean(localStorage.getItem('spotlight_auth_token_v1'));
+      if (!hasJwt || (authUser && !isAdmin)) {
+        return null;
+      }
       const stored = localStorage.getItem(ADMIN_SESSION_KEY) || sessionStorage.getItem(ADMIN_SESSION_KEY);
       return stored ? JSON.parse(stored) : null;
     } catch {
@@ -34,6 +38,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   useEffect(() => {
     if (authUser && isAdmin) {
       setAdminUser({ id: authUser.id, name: authUser.displayName, role: 'SuperAdmin' });
+    } else if (authUser && !isAdmin) {
+      setAdminUser(null);
     }
   }, [authUser, isAdmin]);
 

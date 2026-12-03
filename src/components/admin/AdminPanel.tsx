@@ -504,9 +504,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         } else {
           approveMessage = `Approved! Credited ${res.creditedPoints ?? rewardSettings.pointsPerVideo} Points (₹${res.rewardAmountInr ?? 0}) to @${acceptingPost.creatorHandle}'s wallet.`;
         }
+      } else {
+        setIsSubmittingApproval(false);
+        alert(res?.error || 'Admin approval failed. Please sign in again as Admin.');
+        return;
       }
-    } catch (syncErr) {
+    } catch (syncErr: any) {
       console.warn('[Atomic Approve warning]:', syncErr);
+      setIsSubmittingApproval(false);
+      alert(syncErr?.message || 'Failed to approve video on server.');
+      return;
     }
 
     // 2. Keep local post cache synced without touching unrelated user wallets
@@ -610,23 +617,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Handlers
   const handleApprove = async (postId: string, isBreaking: boolean = false) => {
-    updatePostReviewStatus(postId, isBreaking ? 'bounty_awarded' : 'verified_approved', isBreaking);
     try {
       const res = await apiClient.approvePostWithReward(postId, {
         isBreaking,
         rpmRate: isBreaking ? 500 : 350,
         adminDesk: adminUser?.name ? `${adminUser.name} Desk` : 'Chennai & Tiruvallur Admin Bureau'
       });
-      if (res?.success) {
-        setBulkSuccessNotice(
-          res.alreadyCredited
-            ? 'Already credited previously — duplicate points prevented.'
-            : `Approved! Credited ${res.creditedPoints ?? rewardSettings.pointsPerVideo} Points (₹${res.rewardAmountInr ?? 0}).`
-        );
-        setTimeout(() => setBulkSuccessNotice(null), 4000);
+      if (!res?.success) {
+        alert(res?.error || 'Admin approval failed. Please sign in again as Admin.');
+        return;
       }
-    } catch (err) {
+      updatePostReviewStatus(postId, isBreaking ? 'bounty_awarded' : 'verified_approved', isBreaking);
+      setBulkSuccessNotice(
+        res.alreadyCredited
+          ? 'Already credited previously — duplicate points prevented.'
+          : `Approved! Credited ${res.creditedPoints ?? rewardSettings.pointsPerVideo} Points (₹${res.rewardAmountInr ?? 0}).`
+      );
+      setTimeout(() => setBulkSuccessNotice(null), 4000);
+    } catch (err: any) {
       console.warn('[handleApprove] API sync error:', err);
+      alert(err?.message || 'Approval request failed.');
+      return;
     }
     onRefreshData();
     confetti({
