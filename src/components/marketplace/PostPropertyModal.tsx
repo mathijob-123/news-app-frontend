@@ -24,30 +24,44 @@ import {
   Sparkles
 } from 'lucide-react';
 import type { MarketplaceProperty, PropertyListingType, PropertyType } from '../../types/marketplace';
-import { getStoredProperties, saveStoredProperties, addStoredProperty, uploadMarketplaceMediaToR2 } from '../../services/marketplaceService';
+import {
+  submitPropertyAdvertisement,
+  editMyRealEstateAd,
+  uploadMarketplaceMediaToR2
+} from '../../services/marketplaceService';
+import { useAuth } from '../../context/AuthContext';
 
 interface PostPropertyModalProps {
   isOpen: boolean;
   onClose: () => void;
+  editingProperty?: MarketplaceProperty | null;
   onPropertyPublished?: (newProp: MarketplaceProperty) => void;
+  onOpenMyAds?: () => void;
 }
 
 export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
   isOpen,
   onClose,
-  onPropertyPublished
+  editingProperty = null,
+  onPropertyPublished,
+  onOpenMyAds
 }) => {
+  const { user: authUser } = useAuth();
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [submitMessage, setSubmitMessage] = useState('');
   const [createdProperty, setCreatedProperty] = useState<MarketplaceProperty | null>(null);
 
   // Step 1: Property Details
-  const [listingType, setListingType] = useState<'Sell' | 'Rent' | 'Lease'>('Rent');
+  const [listingType, setListingType] = useState<'Sell' | 'Lease'>('Sell');
   const [propertyCategory, setPropertyCategory] = useState<'Residential' | 'Commercial' | 'Land / Plot' | 'New Project'>('Residential');
   const [propertyType, setPropertyType] = useState('Apartment');
   const [title, setTitle] = useState('');
-  const [price, setPrice] = useState('₹28,000/mo');
-  const [location, setLocation] = useState('Avadi Main Road, Chennai');
+  const [price, setPrice] = useState('');
+  const [location, setLocation] = useState('');
+  const [address, setAddress] = useState('');
   const [superBuiltUpArea, setSuperBuiltUpArea] = useState('1150');
   const [bedrooms, setBedrooms] = useState('2');
   const [bathrooms, setBathrooms] = useState('2');
@@ -72,10 +86,10 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
   const [newVideoUrl, setNewVideoUrl] = useState('');
 
   // Step 3: Contact Details
-  const [contactName, setContactName] = useState('Suresh R.');
-  const [contactPhone, setContactPhone] = useState('+91 98401 23456');
-  const [whatsappNumber, setWhatsappNumber] = useState('919840123456');
-  const [email, setEmail] = useState('suresh.property@localplus.in');
+  const [contactName, setContactName] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [email, setEmail] = useState('');
   const [preferredContact, setPreferredContact] = useState<'whatsapp' | 'phone' | 'chat'>('whatsapp');
   const [showWhatsAppButton, setShowWhatsAppButton] = useState(true);
   const [showContactButton, setShowContactButton] = useState(true);
@@ -85,14 +99,70 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
     if (isOpen) {
       setCurrentStep(1);
       setIsSuccess(false);
+      setIsSubmitting(false);
+      setSubmitError('');
+      setSubmitMessage('');
       setCreatedProperty(null);
-      setPhotos([]);
-      setVideos([]);
-      setCoverPhotoIndex(0);
       setNewPhotoUrl('');
       setNewVideoUrl('');
+
+      if (editingProperty) {
+        const lt = String(editingProperty.listingType || 'Sell').toLowerCase();
+        setListingType(lt === 'lease' || lt === 'rent' ? 'Lease' : 'Sell');
+        setPropertyCategory((editingProperty.propertyCategory as any) || 'Residential');
+        setPropertyType(editingProperty.propertyType || 'Apartment');
+        setTitle(editingProperty.title || '');
+        setPrice(editingProperty.price || '');
+        setLocation(editingProperty.location || '');
+        setAddress(editingProperty.address || editingProperty.location || '');
+        setSuperBuiltUpArea(String(editingProperty.areaSqFt || editingProperty.area || '1150'));
+        setBedrooms(String(editingProperty.bedrooms ?? 2));
+        setBathrooms(String(editingProperty.bathrooms ?? 2));
+        setFurnishing(editingProperty.furnishing || 'Semi-Furnished');
+        setPropertyAge(editingProperty.propertyAge || '1-3 Years');
+        setFloor(editingProperty.floor || '3rd');
+        setTotalFloors(editingProperty.totalFloors || '8');
+        setParking(editingProperty.parking || '1 Covered');
+        setDescription(editingProperty.description || '');
+        setOwnerRole((editingProperty.sellerType as any) || editingProperty.owner?.role || 'Owner');
+        const initialPhotos =
+          (editingProperty.photos && editingProperty.photos.length > 0
+            ? editingProperty.photos
+            : editingProperty.images) || [];
+        setPhotos(initialPhotos);
+        setVideos(editingProperty.videos || []);
+        setCoverPhotoIndex(0);
+        setContactName(editingProperty.contactName || editingProperty.owner?.name || authUser?.displayName || '');
+        setContactPhone(editingProperty.contactNumber || editingProperty.owner?.phone || authUser?.phone || '');
+        setWhatsappNumber(editingProperty.whatsappNumber || editingProperty.owner?.whatsapp || authUser?.phone || '');
+        setEmail(editingProperty.email || authUser?.email || '');
+      } else {
+        setListingType('Sell');
+        setPropertyCategory('Residential');
+        setPropertyType('Apartment');
+        setTitle('');
+        setPrice('');
+        setLocation(authUser?.homeLocation?.neighborhood || authUser?.homeLocation?.placeName || '');
+        setAddress('');
+        setSuperBuiltUpArea('1150');
+        setBedrooms('2');
+        setBathrooms('2');
+        setFurnishing('Semi-Furnished');
+        setFloor('3rd');
+        setTotalFloors('8');
+        setParking('1 Covered');
+        setDescription('');
+        setOwnerRole('Owner');
+        setPhotos([]);
+        setVideos([]);
+        setCoverPhotoIndex(0);
+        setContactName(authUser?.displayName || authUser?.handle || '');
+        setContactPhone(authUser?.phone || '');
+        setWhatsappNumber((authUser?.phone || '').replace(/\D/g, ''));
+        setEmail(authUser?.email || '');
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, editingProperty, authUser]);
 
   if (!isOpen) return null;
 
@@ -155,49 +225,62 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
     setVideos((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handlePublish = () => {
+  const handlePublish = async () => {
+    if (!title.trim() || !price.trim() || !location.trim()) {
+      setSubmitError('Please fill in Property Title, Expected Price, and Location.');
+      return;
+    }
+    setSubmitError('');
+    setIsSubmitting(true);
+
     const primaryCover = photos.length > 0 ? (photos[coverPhotoIndex] || photos[0]) : '';
     const orderedPhotos = photos.length > 0
       ? [
-          primaryCover,
-          ...photos.filter((_, i) => i !== coverPhotoIndex)
-        ]
+        primaryCover,
+        ...photos.filter((_, i) => i !== coverPhotoIndex)
+      ]
       : [];
 
-    const newProperty: MarketplaceProperty = {
-      id: `prop_${Date.now()}`,
-      propertyId: `prop_${Date.now()}`,
-      sellerId: 'current_user',
-      title: title || `${bedrooms} BHK ${propertyType} in ${location}`,
-      price,
-      numericPrice: parseInt(price.replace(/\D/g, '') || '28000', 10),
-      priceUnit: listingType === 'Rent' ? 'month' : 'total',
-      listingType: (listingType === 'Lease' ? 'Rent' : listingType) as PropertyListingType,
+    const propPayload: MarketplaceProperty = {
+      id: editingProperty ? editingProperty.id : `prop_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      propertyId: editingProperty ? editingProperty.id : undefined,
+      sellerId: authUser?.id || editingProperty?.sellerId || 'current_user',
+      title: title.trim() || `${bedrooms} BHK ${propertyType} in ${location}`,
+      price: price.trim(),
+      numericPrice: parseInt(price.replace(/\D/g, '') || '0', 10),
+      priceUnit: listingType === 'Lease' ? 'month' : 'total',
+      listingType: listingType as PropertyListingType,
       propertyCategory,
       propertyType: propertyType as PropertyType,
-      location,
-      area: parseInt(superBuiltUpArea, 10) || 1150,
-      areaSqFt: parseInt(superBuiltUpArea, 10) || 1150,
-      bedrooms: parseInt(bedrooms, 10) || 2,
-      bathrooms: parseInt(bathrooms, 10) || 2,
+      location: location.trim(),
+      address: address.trim() || location.trim(),
+      area: parseInt(superBuiltUpArea, 10) || 0,
+      areaSqFt: parseInt(superBuiltUpArea, 10) || 0,
+      bedrooms: parseInt(bedrooms, 10) || 0,
+      bathrooms: parseInt(bathrooms, 10) || 0,
       furnishing,
       propertyAge,
       floor,
       totalFloors,
       parking,
-      description: description || `Well ventilated ${bedrooms} BHK ${propertyType} with ${superBuiltUpArea} Sq.Ft super built-up area in ${location}. Features 24x7 security, power backup, and modern amenities.`,
+      description:
+        description.trim() ||
+        `Well ventilated ${bedrooms} BHK ${propertyType} with ${superBuiltUpArea} Sq.Ft super built-up area in ${location}.`,
       sellerType: ownerRole,
-      contactName,
-      contactNumber: contactPhone,
-      whatsappNumber,
-      email,
+      contactName: contactName.trim(),
+      contactNumber: contactPhone.trim(),
+      whatsappNumber: whatsappNumber.trim(),
+      email: email.trim() || authUser?.email || '',
       photos: orderedPhotos,
       videos,
       coverImage: primaryCover,
       images: orderedPhotos,
-      isVerified: true,
-      status: 'active',
-      createdAt: new Date().toISOString(),
+      isVerified: false,
+      isActive: false,
+      approvalStatus: 'PENDING_APPROVAL',
+      paymentStatus: 'PAYMENT_PENDING',
+      status: 'pending_approval',
+      createdAt: editingProperty?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       postedAt: 'Just now',
       specifications: {
@@ -210,24 +293,50 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
         availableFrom: 'Immediate'
       },
       owner: {
-        name: contactName,
+        id: authUser?.id,
+        email: email.trim() || authUser?.email || '',
+        name: contactName.trim() || authUser?.displayName || 'Property Owner',
         role: ownerRole,
-        verified: true,
-        phone: contactPhone,
-        whatsapp: whatsappNumber
+        verified: false,
+        phone: contactPhone.trim(),
+        whatsapp: whatsappNumber.trim()
       },
       isSaved: false
     };
 
     try {
-      addStoredProperty(newProperty);
-    } catch (err) {
-      console.error(err);
+      if (editingProperty) {
+        const res = await editMyRealEstateAd(editingProperty.id, propPayload);
+        if (!res.success || !res.property) {
+          setSubmitError(res.error || 'Failed to update advertisement.');
+          setIsSubmitting(false);
+          return;
+        }
+        setCreatedProperty(res.property);
+        setSubmitMessage(
+          res.message || 'Your advertisement has been updated and sent for admin reapproval.'
+        );
+        setIsSuccess(true);
+        onPropertyPublished?.(res.property);
+      } else {
+        const res = await submitPropertyAdvertisement(propPayload);
+        if (!res.success || !res.property) {
+          setSubmitError(res.error || 'Failed to submit advertisement. Please try again.');
+          setIsSubmitting(false);
+          return;
+        }
+        setCreatedProperty(res.property);
+        setSubmitMessage(
+          res.message || 'Your property advertisement has been submitted successfully. Waiting for admin approval.'
+        );
+        setIsSuccess(true);
+        onPropertyPublished?.(res.property);
+      }
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Network error while submitting advertisement.');
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setCreatedProperty(newProperty);
-    setIsSuccess(true);
-    onPropertyPublished?.(newProperty);
   };
 
   return (
@@ -241,10 +350,10 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <h3 style={{ fontSize: '17px', fontWeight: 800, color: '#0f172a', margin: 0 }}>
-              Post Property Listing
+              {editingProperty ? 'Edit Property Advertisement' : 'Post Property Advertisement'}
             </h3>
             <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-              Real Estate • Connect with verified buyers & tenants
+              Real Estate • {editingProperty ? 'Edits require admin reapproval' : 'Reviewed & approved by Admin before publishing'}
             </span>
           </div>
           <button
@@ -305,38 +414,43 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
 
         {/* Success Screen */}
         {isSuccess ? (
-          <div style={{ padding: '36px 20px', textAlign: 'center' }}>
-            <div style={{ width: '60px', height: '60px', borderRadius: '50%', background: '#ecfdf5', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
-              <CheckCircle2 size={36} />
+          <div style={{ padding: '32px 20px', textAlign: 'center' }}>
+            <div style={{ width: '60px', height: '60px', borderRadius: '50%', background: '#fff7ed', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', border: '2px solid #fed7aa' }}>
+              <CheckCircle2 size={34} />
             </div>
-            <h4 style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', margin: '0 0 6px' }}>
-              Property Listed Successfully
+            <h4 style={{ fontSize: '17px', fontWeight: 800, color: '#0f172a', margin: '0 0 8px' }}>
+              {editingProperty ? 'Advertisement Updated for Reapproval' : 'Submitted for Admin Review'}
             </h4>
-            <p style={{ fontSize: '13px', color: '#64748b', margin: '0 0 20px', lineHeight: 1.4 }}>
-              Your property <strong>"{createdProperty?.title}"</strong> is now live on LocalPlus Real Estate.
+            <p style={{ fontSize: '13px', color: '#334155', margin: '0 0 12px', lineHeight: 1.5, fontWeight: 600 }}>
+              {submitMessage || 'Your property advertisement has been submitted successfully. Waiting for admin approval.'}
             </p>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '6px 12px', borderRadius: '999px', background: '#fef3c7', color: '#92400e', fontSize: '11.5px', fontWeight: 700, marginBottom: '20px' }}>
+              <span>ID: {createdProperty?.id}</span>
+              <span>•</span>
+              <span>Status: PENDING_APPROVAL</span>
+            </div>
 
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                onClick={() => {
-                  onClose();
-                  if (createdProperty && onPropertyPublished) {
-                    onPropertyPublished(createdProperty);
-                  }
-                }}
-                style={{
-                  padding: '10px 20px',
-                  borderRadius: '8px',
-                  background: '#ea580c',
-                  color: '#ffffff',
-                  fontWeight: 700,
-                  fontSize: '13px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                View Property
-              </button>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              {onOpenMyAds && (
+                <button
+                  onClick={() => {
+                    onClose();
+                    onOpenMyAds();
+                  }}
+                  style={{
+                    padding: '10px 18px',
+                    borderRadius: '8px',
+                    background: '#ea580c',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '13px',
+                    border: 'none',
+                    cursor: 'pointer'
+                  }}
+                >
+                  My Real Estate Advertisements
+                </button>
+              )}
               <button
                 onClick={onClose}
                 style={{
@@ -350,7 +464,7 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                   cursor: 'pointer'
                 }}
               >
-                Manage Property
+                Done
               </button>
             </div>
           </div>
@@ -365,24 +479,24 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                     Listing Type *
                   </label>
                   <div style={{ display: 'flex', gap: '8px' }}>
-                    {(['Sell', 'Rent', 'Lease'] as const).map((t) => (
+                    {(['Sell', 'Lease'] as const).map((t) => (
                       <button
                         key={t}
                         type="button"
                         onClick={() => setListingType(t)}
                         style={{
                           flex: 1,
-                          padding: '7px 12px',
+                          padding: '8px 12px',
                           borderRadius: '8px',
                           border: listingType === t ? '1.5px solid #ea580c' : '1px solid #e2e8f0',
                           background: listingType === t ? '#fff7ed' : '#ffffff',
                           color: listingType === t ? '#ea580c' : '#475569',
                           fontWeight: 700,
-                          fontSize: '12px',
+                          fontSize: '12.5px',
                           cursor: 'pointer'
                         }}
                       >
-                        {t}
+                        {t === 'Sell' ? '🏠 Sell' : '🔑 Lease'}
                       </button>
                     ))}
                   </div>
@@ -495,6 +609,20 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                       style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', outline: 'none' }}
                     />
                   </div>
+                </div>
+
+                {/* Full Address */}
+                <div>
+                  <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                    Full Address
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Door No / Street / Landmark / Pincode"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', outline: 'none' }}
+                  />
                 </div>
 
                 {/* Bedrooms, Bathrooms, Furnishing */}
@@ -1208,10 +1336,15 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                     <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', margin: '4px 0' }}>
                       {title || `${bedrooms} BHK ${propertyType} in ${location}`}
                     </h3>
-                    <div style={{ fontSize: '12px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '8px' }}>
+                    <div style={{ fontSize: '12px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
                       <MapPin size={12} color="#ea580c" />
                       <span>{location}</span>
                     </div>
+                    {address && (
+                      <div style={{ fontSize: '11px', color: '#64748b', marginBottom: '8px' }}>
+                        <strong>Address:</strong> {address}
+                      </div>
+                    )}
 
                     {/* Quick Specs */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', padding: '8px', background: '#f8fafc', borderRadius: '8px', fontSize: '11px', color: '#334155' }}>
@@ -1231,6 +1364,16 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                   </div>
                 </div>
 
+                {submitError && (
+                  <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '12px', fontWeight: 600 }}>
+                    {submitError}
+                  </div>
+                )}
+
+                <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412', fontSize: '11.5px', lineHeight: 1.4 }}>
+                  Note: After clicking Submit Advertisement, an Admin will review your listing, assign an advertisement package & pricing, and activate it once payment is verified.
+                </div>
+
                 <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
                   <button
                     type="button"
@@ -1241,21 +1384,26 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={isSubmitting}
                     onClick={handlePublish}
                     style={{
                       flex: 2,
                       padding: '11px',
                       borderRadius: '8px',
                       border: 'none',
-                      background: 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)',
+                      background: isSubmitting ? '#94a3b8' : 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)',
                       color: '#ffffff',
                       fontWeight: 700,
                       fontSize: '13px',
-                      cursor: 'pointer',
+                      cursor: isSubmitting ? 'wait' : 'pointer',
                       boxShadow: '0 2px 10px rgba(234, 88, 12, 0.35)'
                     }}
                   >
-                    Publish Property Listing
+                    {isSubmitting
+                      ? 'Submitting...'
+                      : editingProperty
+                        ? 'Update & Resubmit for Approval'
+                        : 'Submit Advertisement'}
                   </button>
                 </div>
               </div>

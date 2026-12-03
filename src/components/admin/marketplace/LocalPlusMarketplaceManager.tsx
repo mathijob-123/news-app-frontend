@@ -359,7 +359,7 @@ export const LocalPlusMarketplaceManager: React.FC<LocalPlusMarketplaceManagerPr
               }}
             >
               <Home size={16} />
-              <span>Real Estate</span>
+              <span>Real Estate Ads</span>
               {properties.length > 0 && (
                 <span style={{ fontSize: '10px', fontWeight: 800, background: '#f1f5f9', color: '#334155', padding: '1px 6px', borderRadius: '10px' }}>
                   {properties.length}

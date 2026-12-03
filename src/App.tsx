@@ -245,6 +245,7 @@ export const AppContent: React.FC = () => {
   const [selectedProperty, setSelectedProperty] = useState<MarketplaceProperty | null>(null);
   const [showPostAdModal, setShowPostAdModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<MarketplaceProduct | null>(null);
+  const [editingProperty, setEditingProperty] = useState<MarketplaceProperty | null>(null);
   const [isRefreshingMarketplace, setIsRefreshingMarketplace] = useState(false);
   const [showMyAdsModal, setShowMyAdsModal] = useState(false);
   const [showSavedModal, setShowSavedModal] = useState(false);
@@ -1201,11 +1202,19 @@ export const AppContent: React.FC = () => {
       {/* 3c. Post Property Modal */}
       <PostPropertyModal
         isOpen={showPostPropertyModal}
-        onClose={() => setShowPostPropertyModal(false)}
-        onPropertyPublished={(newProp) => {
-          setSelectedProperty(newProp);
+        editingProperty={editingProperty}
+        onClose={() => {
+          setShowPostPropertyModal(false);
+          setEditingProperty(null);
+        }}
+        onOpenMyAds={() => {
           setActiveModule('realEstate');
-          setRealEstateTab('home');
+          setRealEstateTab('profile');
+        }}
+        onPropertyPublished={() => {
+          setEditingProperty(null);
+          setActiveModule('realEstate');
+          setRealEstateTab('profile');
         }}
       />
 
@@ -1957,6 +1966,7 @@ export const AppContent: React.FC = () => {
                     currentLocationName={activeLocation.neighborhood || activeLocation.placeName || 'Chennai'}
                     onSelectProperty={(prop) => setSelectedProperty(prop)}
                     onToggleSave={handleTogglePropertySaved}
+                    onOpenMyAds={() => setRealEstateTab('profile')}
                   />
                 </div>
               )}
@@ -2002,7 +2012,15 @@ export const AppContent: React.FC = () => {
               {realEstateTab === 'profile' && (
                 <RealEstateProfileScreen
                   user={user}
-                  onOpenPostProperty={() => setShowPostPropertyModal(true)}
+                  onOpenPostProperty={() => {
+                    setEditingProperty(null);
+                    setShowPostPropertyModal(true);
+                  }}
+                  onSelectProperty={(prop) => setSelectedProperty(prop)}
+                  onEditProperty={(prop) => {
+                    setEditingProperty(prop);
+                    setShowPostPropertyModal(true);
+                  }}
                   onBackToMain={() => {
                     if (previousView === 'marketplace') {
                       setActiveModule('main');

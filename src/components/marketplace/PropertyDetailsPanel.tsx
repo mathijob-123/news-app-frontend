@@ -320,15 +320,27 @@ export const PropertyDetailsPanel: React.FC<PropertyDetailsPanelProps> = ({
           <h2 className="p-detail-title">{property.title}</h2>
           <div className="p-price-row" style={{ marginTop: '8px' }}>
             <span className="p-detail-price">{property.price}</span>
-            <span className="p-badge-negotiable">For {property.listingType}</span>
+            <span className="p-badge-negotiable">
+              {property.listingType === 'Rent' ? 'For Lease' : property.listingType === 'Buy' ? 'For Sell' : `For ${property.listingType}`}
+            </span>
+            {property.isFeatured && (
+              <span style={{ padding: '3px 8px', borderRadius: '6px', fontSize: '10.5px', fontWeight: 800, background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#ffffff' }}>
+                ★ Featured
+              </span>
+            )}
           </div>
           <div className="p-detail-location" style={{ marginTop: '6px' }}>
             <MapPin size={13} color="var(--lp-orange)" />
             <span>{property.location}</span>
           </div>
+          {property.address && property.address !== property.location && (
+            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '3px' }}>
+              <strong>Address:</strong> {property.address}
+            </div>
+          )}
         </div>
 
-        {/* Meta badges (Verified Property, Posted Time, Super Area) */}
+        {/* Meta badges (Verified Property, Posted Time, Super Area, Expiry) */}
         <div className="p-meta-badges-strip">
           {(property.isVerified || property.owner?.verified) && (
             <span className="p-meta-pill verified">
@@ -346,6 +358,13 @@ export const PropertyDetailsPanel: React.FC<PropertyDetailsPanelProps> = ({
             <Eye size={13} />
             <span>{property.areaSqFt} Sq.Ft</span>
           </span>
+
+          {property.expiresAt && (
+            <span className="p-meta-pill">
+              <Clock size={13} />
+              <span>Ad valid till {new Date(property.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
+            </span>
+          )}
         </div>
 
         {/* Property Specifications Table */}

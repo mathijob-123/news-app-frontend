@@ -1,6 +1,28 @@
-import type { MarketplacePromoBanner } from '../types/marketplace';
+import type {
+  MarketplacePromoBanner,
+  AdvertisementPackage,
+  AdvertisementPaymentRecord,
+  AdvertisementAuditLog,
+  RealEstateAdReport,
+  AdApprovalStatus,
+  AdPaymentStatus
+} from '../types/marketplace';
 import { API_BASE } from './apiConfig';
-export type { MarketplacePromoBanner };
+export type { MarketplacePromoBanner, AdvertisementPackage, AdvertisementPaymentRecord, AdvertisementAuditLog, RealEstateAdReport };
+
+function getAdminAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('spotlight_auth_token_v1') ||
+        localStorage.getItem('spotlight_auth_token') ||
+        localStorage.getItem('localpulse_auth_token')
+      : null;
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra
+  };
+}
 
 export interface AdminProduct {
   id: string;
@@ -133,7 +155,27 @@ export interface AdminProperty {
   contactClicks: number;
   reportsCount: number;
   isVerified: boolean;
-  status: 'active' | 'pending' | 'sold' | 'expired' | 'suspended' | 'reported' | 'rejected';
+  status: 'active' | 'pending' | 'pending_approval' | 'payment_pending' | 'approved' | 'sold' | 'expired' | 'suspended' | 'reported' | 'rejected' | 'disabled';
+  address?: string;
+  approvalStatus?: AdApprovalStatus;
+  paymentStatus?: AdPaymentStatus;
+  packageId?: string | null;
+  packageName?: string | null;
+  adPrice?: number | null;
+  durationDays?: number | null;
+  isFeatured?: boolean;
+  submittedAt?: string | null;
+  approvedAt?: string | null;
+  activatedAt?: string | null;
+  expiresAt?: string | null;
+  isActive?: boolean;
+  remainingDays?: number | null;
+  disabledReason?: string;
+  renewalRequested?: boolean;
+  renewalPackageId?: string | null;
+  renewalNotes?: string;
+  adminEditedData?: Record<string, any>;
+  payments?: AdvertisementPaymentRecord[];
   adminNotes?: string;
   rejectionReason?: string;
   postedDate: string;
@@ -270,32 +312,184 @@ export const marketplaceAdminService = {
     return Boolean(data.success);
   },
 
-  // PROPERTIES
-  async getProperties(params?: { status?: string; listingType?: string; propertyType?: string; search?: string }): Promise<AdminProperty[]> {
+  // PROPERTIES (REAL ESTATE PAID ADS)
+  async getProperties(params?: { tab?: string; status?: string; listingType?: string; propertyType?: string; search?: string }): Promise<AdminProperty[]> {
     const qs = new URLSearchParams();
+    if (params?.tab) qs.set('tab', params.tab);
     if (params?.status) qs.set('status', params.status);
     if (params?.listingType) qs.set('listingType', params.listingType);
     if (params?.propertyType) qs.set('propertyType', params.propertyType);
     if (params?.search) qs.set('search', params.search);
-    const res = await fetch(`${API_BASE}/marketplace/admin/properties?${qs.toString()}`);
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties?${qs.toString()}`, {
+      headers: getAdminAuthHeaders()
+    });
     const data = await res.json();
     return data.properties || [];
   },
 
   async updateProperty(id: string, updates: Partial<AdminProperty>): Promise<AdminProperty> {
-    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${id}`, {
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminAuthHeaders(),
       body: JSON.stringify(updates)
     });
     const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Failed to update advertisement');
     return data.property;
   },
 
+  async approveProperty(
+    id: string,
+    payload: { packageId?: string; adPrice?: number; durationDays?: number; isFeatured?: boolean; adminNotes?: string }
+  ): Promise<{ success: boolean; message?: string; property?: AdminProperty; error?: string }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  },
+
+  async rejectProperty(id: string, reason: string): Promise<{ success: boolean; property?: AdminProperty; error?: string }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify({ reason })
+    });
+    return await res.json();
+  },
+
+  async verifyPropertyPayment(
+    id: string,
+    payload: {
+      amount?: number;
+      paymentMethod: string;
+      transactionId?: string;
+      paymentDate?: string;
+      notes?: string;
+      activateNow?: boolean;
+    }
+  ): Promise<{ success: boolean; property?: AdminProperty; error?: string; code?: string }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}/verify-payment`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  },
+
+  async activateProperty(
+    id: string,
+    payload?: { durationDays?: number }
+  ): Promise<{ success: boolean; property?: AdminProperty; error?: string }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}/activate`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify(payload || {})
+    });
+    return await res.json();
+  },
+
+  async disableProperty(id: string, reason?: string): Promise<{ success: boolean; property?: AdminProperty; error?: string }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}/disable`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify({ reason })
+    });
+    return await res.json();
+  },
+
+  async extendProperty(
+    id: string,
+    payload: { extraDays: number; notes?: string }
+  ): Promise<{ success: boolean; property?: AdminProperty; expiresAt?: string; error?: string }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}/extend`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  },
+
+  async getPropertyAuditLogs(id: string): Promise<{ logs: AdvertisementAuditLog[]; payments: AdvertisementPaymentRecord[] }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}/audit-logs`, {
+      headers: getAdminAuthHeaders()
+    });
+    const data = await res.json();
+    return { logs: data.logs || [], payments: data.payments || [] };
+  },
+
   async deleteProperty(id: string): Promise<boolean> {
-    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${id}`, { method: 'DELETE' });
+    const res = await fetch(`${API_BASE}/marketplace/admin/properties/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAdminAuthHeaders()
+    });
     const data = await res.json();
     return Boolean(data.success);
+  },
+
+  // ADVERTISEMENT PACKAGE SETTINGS
+  async getAdPackages(): Promise<AdvertisementPackage[]> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/ad-packages`, {
+      headers: getAdminAuthHeaders()
+    });
+    const data = await res.json();
+    return data.packages || [];
+  },
+
+  async createAdPackage(payload: Partial<AdvertisementPackage>): Promise<{ success: boolean; package?: AdvertisementPackage; error?: string }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/ad-packages`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  },
+
+  async updateAdPackage(id: string, payload: Partial<AdvertisementPackage>): Promise<{ success: boolean; package?: AdvertisementPackage; error?: string }> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/ad-packages/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  },
+
+  async deleteAdPackage(id: string): Promise<boolean> {
+    const res = await fetch(`${API_BASE}/marketplace/admin/ad-packages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAdminAuthHeaders()
+    });
+    const data = await res.json();
+    return Boolean(data.success);
+  },
+
+  // REAL ESTATE REPORTS & EXPIRY SWEEP
+  async getRealEstateReports(params?: { startDate?: string; endDate?: string }): Promise<RealEstateAdReport | null> {
+    const qs = new URLSearchParams();
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    const res = await fetch(`${API_BASE}/marketplace/admin/real-estate-reports?${qs.toString()}`, {
+      headers: getAdminAuthHeaders()
+    });
+    const data = await res.json();
+    return data.report || null;
+  },
+
+  getRealEstateReportCsvUrl(params?: { startDate?: string; endDate?: string }): string {
+    const qs = new URLSearchParams();
+    qs.set('format', 'csv');
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    return `${API_BASE}/marketplace/admin/real-estate-reports?${qs.toString()}`;
+  },
+
+  async triggerExpireAds(): Promise<{ expiredCount: number }> {
+    const res = await fetch(`${API_BASE}/marketplace/cron/expire-ads`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders()
+    });
+    return await res.json();
   },
 
   // USERS

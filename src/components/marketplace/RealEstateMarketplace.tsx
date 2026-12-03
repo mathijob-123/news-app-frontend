@@ -38,12 +38,14 @@ interface RealEstateMarketplaceProps {
   currentLocationName?: string;
   onSelectProperty?: (prop: MarketplaceProperty) => void;
   onToggleSave?: (id: string) => void;
+  onOpenMyAds?: () => void;
 }
 
 export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
   currentLocationName = 'Chennai',
   onSelectProperty,
-  onToggleSave
+  onToggleSave,
+  onOpenMyAds
 }) => {
   const [properties, setProperties] = useState<MarketplaceProperty[]>(() => getStoredProperties());
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -114,29 +116,37 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
 
   const listingTypes = [
     'All',
-    'Buy',
-    'Rent',
+    'Sell',
+    'Lease',
     'Commercial',
     'Land / Plot',
     'New Projects'
   ];
 
   const filteredProperties = useMemo(() => {
-    return properties.filter((prop) => {
-      // 1. Listing Type
-      if (selectedListingType !== 'All') {
-        if (selectedListingType === 'Buy' && prop.listingType !== 'Buy' && prop.listingType !== 'Sell') {
-          return false;
-        } else if (selectedListingType === 'Rent' && prop.listingType !== 'Rent' && prop.listingType !== 'Lease') {
-          return false;
-        } else if (selectedListingType === 'Commercial' && prop.propertyCategory !== 'Commercial' && prop.listingType !== 'Commercial' && !prop.propertyType.toLowerCase().includes('commercial') && !prop.propertyType.toLowerCase().includes('office')) {
-          return false;
-        } else if (selectedListingType === 'Land / Plot' && prop.propertyCategory !== 'Land / Plot' && prop.propertyType !== 'Plot' && !prop.propertyType.toLowerCase().includes('plot') && !prop.propertyType.toLowerCase().includes('land')) {
-          return false;
-        } else if (selectedListingType === 'New Projects' && prop.propertyCategory !== 'New Project' && prop.listingType !== 'New Projects') {
-          return false;
+    const nowMs = Date.now();
+    return properties
+      .filter((prop) => {
+        // Strict defense-in-depth visibility guard: only Active, Verified, Unexpired ads
+        if (prop.approvalStatus && prop.approvalStatus !== 'ACTIVE') return false;
+        if (prop.paymentStatus && prop.paymentStatus !== 'PAYMENT_VERIFIED') return false;
+        if (prop.isActive === false) return false;
+        if (prop.expiresAt && new Date(prop.expiresAt).getTime() <= nowMs) return false;
+
+        // 1. Listing Type
+        if (selectedListingType !== 'All') {
+          if ((selectedListingType === 'Sell' || selectedListingType === 'Buy') && prop.listingType !== 'Buy' && prop.listingType !== 'Sell') {
+            return false;
+          } else if ((selectedListingType === 'Lease' || selectedListingType === 'Rent') && prop.listingType !== 'Rent' && prop.listingType !== 'Lease') {
+            return false;
+          } else if (selectedListingType === 'Commercial' && prop.propertyCategory !== 'Commercial' && prop.listingType !== 'Commercial' && !prop.propertyType.toLowerCase().includes('commercial') && !prop.propertyType.toLowerCase().includes('office')) {
+            return false;
+          } else if (selectedListingType === 'Land / Plot' && prop.propertyCategory !== 'Land / Plot' && prop.propertyType !== 'Plot' && !prop.propertyType.toLowerCase().includes('plot') && !prop.propertyType.toLowerCase().includes('land')) {
+            return false;
+          } else if (selectedListingType === 'New Projects' && prop.propertyCategory !== 'New Project' && prop.listingType !== 'New Projects') {
+            return false;
+          }
         }
-      }
 
       // 2. Property Type
       if (selectedPropertyType !== 'All' && prop.propertyType !== selectedPropertyType) {
@@ -196,7 +206,12 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
       }
 
       return true;
-    });
+    })
+      .sort((a, b) => {
+        if (a.isFeatured && !b.isFeatured) return -1;
+        if (!a.isFeatured && b.isFeatured) return 1;
+        return 0;
+      });
   }, [
     properties,
     selectedListingType,
@@ -280,7 +295,25 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
             </p>
           </div>
 
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {onOpenMyAds && (
+              <button
+                type="button"
+                onClick={onOpenMyAds}
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  background: '#fff7ed',
+                  border: '1px solid #fed7aa',
+                  padding: '6px 12px',
+                  borderRadius: '20px',
+                  color: '#ea580c',
+                  cursor: 'pointer'
+                }}
+              >
+                My Advertisements
+              </button>
+            )}
             <span style={{ fontSize: '12px', fontWeight: 700, background: '#ffffff', border: '1px solid #bbf7d0', padding: '6px 12px', borderRadius: '20px', color: '#15803d' }}>
               {filteredProperties.length} Properties Listed
             </span>
@@ -507,7 +540,7 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
           </div>
         )}
 
-        {/* Listing Type Strip: Buy, Rent, Commercial, Land / Plot, New Projects */}
+        {/* Listing Type Strip: Sell, Lease, Commercial, Land / Plot, New Projects */}
         <div className="re-types-strip">
           {listingTypes.map((type) => (
             <button
@@ -515,8 +548,8 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
               className={`re-type-btn ${selectedListingType === type ? 'active' : ''}`}
               onClick={() => setSelectedListingType(type)}
             >
-              {type === 'Buy' && '🏠 '}
-              {type === 'Rent' && '🔑 '}
+              {(type === 'Sell' || type === 'Buy') && '🏠 '}
+              {(type === 'Lease' || type === 'Rent') && '🔑 '}
               {type === 'Commercial' && '🏢 '}
               {type === 'Land / Plot' && '🌱 '}
               {type === 'New Projects' && '✨ '}
@@ -558,6 +591,7 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
               <div
                 className="re-card"
                 onClick={() => handleOpenProperty(prop)}
+                style={prop.isFeatured ? { border: '2px solid #f59e0b', boxShadow: '0 8px 24px rgba(245, 158, 11, 0.14)' } : undefined}
               >
               <div className="re-card-img-wrap">
                 <img
@@ -570,8 +604,8 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
                   }}
                 />
 
-                {/* Badges: For Rent / For Sale and Verified */}
-                <div style={{ position: 'absolute', top: '8px', left: '8px', display: 'flex', gap: '4px' }}>
+                {/* Badges: For Sell / For Lease, Featured, and Verified */}
+                <div style={{ position: 'absolute', top: '8px', left: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                   <span
                     style={{
                       padding: '3px 8px',
@@ -582,8 +616,23 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
                       color: '#ffffff'
                     }}
                   >
-                    For {prop.listingType}
+                    {prop.listingType === 'Rent' ? 'For Lease' : prop.listingType === 'Buy' ? 'For Sell' : `For ${prop.listingType}`}
                   </span>
+
+                  {prop.isFeatured && (
+                    <span
+                      style={{
+                        padding: '3px 7px',
+                        borderRadius: '6px',
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                        color: '#ffffff'
+                      }}
+                    >
+                      ★ Featured
+                    </span>
+                  )}
 
                   {(prop.isVerified || prop.owner?.verified) && (
                     <span
@@ -678,7 +727,9 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
                 {/* Actions Footer */}
                 <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
                   <span style={{ fontSize: '11px', color: 'var(--lp-slate-light)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {prop.postedAt}
+                    {prop.expiresAt
+                      ? `Valid till ${new Date(prop.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
+                      : prop.postedAt}
                   </span>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

@@ -92,6 +92,87 @@ export type PropertyListingType = 'Buy' | 'Rent' | 'Sell' | 'Lease' | 'PG' | 'Co
 
 export type PropertyCategory = 'Residential' | 'Commercial' | 'Land / Plot' | 'New Project';
 
+export type AdApprovalStatus =
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'PAYMENT_PENDING'
+  | 'ACTIVE'
+  | 'EXPIRED'
+  | 'REJECTED'
+  | 'DISABLED';
+
+export type AdPaymentStatus =
+  | 'PAYMENT_PENDING'
+  | 'PAYMENT_INITIATED'
+  | 'PAYMENT_SUCCESSFUL'
+  | 'PAYMENT_FAILED'
+  | 'PAYMENT_VERIFIED';
+
+export interface AdvertisementPackage {
+  id: string;
+  packageName: string;
+  durationDays: number;
+  price: number;
+  isFeatured: boolean;
+  description: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AdvertisementPaymentRecord {
+  id: string;
+  advertisement_id: string;
+  user_id?: string | null;
+  package_id?: string | null;
+  package_name?: string | null;
+  duration_days?: number | null;
+  amount: number;
+  payment_method: string;
+  transaction_id?: string | null;
+  payment_status: AdPaymentStatus;
+  payment_date?: string | null;
+  notes?: string | null;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  created_at?: string;
+}
+
+export interface AdvertisementAuditLog {
+  id: string;
+  advertisement_id: string;
+  actor_id?: string | null;
+  actor_role: 'admin' | 'user' | 'system';
+  action: string;
+  previous_state?: Record<string, any>;
+  new_state?: Record<string, any>;
+  notes?: string | null;
+  created_at: string;
+}
+
+export interface RealEstateAdReport {
+  totalSubmitted: number;
+  pendingApproval: number;
+  paymentPending: number;
+  activeAds: number;
+  expiredAds: number;
+  rejectedAds: number;
+  totalPaymentsReceived: number;
+  verifiedPaymentsCount: number;
+  pendingPaymentsAmount: number;
+  pendingPaymentsCount: number;
+  sellAds: number;
+  leaseAds: number;
+  packageWiseRevenue: Array<{
+    packageId: string;
+    packageName: string;
+    adsCount: number;
+    verifiedPaymentsCount: number;
+    totalRevenue: number;
+  }>;
+  recentPayments: AdvertisementPaymentRecord[];
+}
+
 export type PropertyType =
   | 'Apartment'
   | 'Independent House'
@@ -124,6 +205,7 @@ export interface MarketplaceProperty {
   propertyCategory?: PropertyCategory;
   propertyType: PropertyType;
   location: string;
+  address?: string;
   area?: number;
   areaSqFt: number;
   bedrooms: number;
@@ -170,6 +252,26 @@ export interface MarketplaceProperty {
   };
   isSaved?: boolean;
   isMine?: boolean;
+  // Paid Advertisement lifecycle metadata
+  approvalStatus?: AdApprovalStatus;
+  paymentStatus?: AdPaymentStatus;
+  packageId?: string | null;
+  packageName?: string | null;
+  adPrice?: number | null;
+  durationDays?: number | null;
+  isFeatured?: boolean;
+  submittedAt?: string | null;
+  approvedAt?: string | null;
+  activatedAt?: string | null;
+  expiresAt?: string | null;
+  isActive?: boolean;
+  remainingDays?: number | null;
+  rejectionReason?: string;
+  disabledReason?: string;
+  renewalRequested?: boolean;
+  renewalPackageId?: string | null;
+  renewalNotes?: string;
+  payments?: AdvertisementPaymentRecord[];
 }
 
 export interface SellerChatMessage {

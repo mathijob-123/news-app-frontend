@@ -4,12 +4,27 @@ import {
   MarketplaceProperty,
   SellerChatMessage,
   PostAdFormData,
-  MarketplacePromoBanner
+  MarketplacePromoBanner,
+  AdvertisementPackage
 } from '../types/marketplace';
 import { API_BASE } from './apiConfig';
 
 const SUPABASE_REST_URL = 'https://xylbmwffyaoojnvrjmlx.supabase.co/rest/v1';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh5bGJtd2ZmeWFvb2pudnJqbWx4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ3MTk4MzYsImV4cCI6MjExMDI5NTgzNn0._hBoUkJRX9y84qa9lPnFNFDx5OzidF5hKQ0c3Rft_BQ';
+
+function getMarketplaceAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('spotlight_auth_token_v1') ||
+        localStorage.getItem('spotlight_auth_token') ||
+        localStorage.getItem('localpulse_auth_token')
+      : null;
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra
+  };
+}
 
 /**
  * Compresses an uploaded image file into a permanent, high-quality base64 Data URL.
@@ -1133,13 +1148,15 @@ export function toggleStoredJobSaved(id: string): boolean {
 // REAL ESTATE STORAGE & SUPABASE HELPERS
 export async function fetchPropertiesFromSupabase(): Promise<MarketplaceProperty[]> {
   let remoteProperties: MarketplaceProperty[] = [];
+  let backendResponded = false;
 
-  // 1. Try Backend API first
+  // 1. Try Backend API first (enforces expiry sweep + active/verified payment filter)
   try {
     const res = await fetch(`${API_BASE}/marketplace/properties`);
     if (res.ok) {
       const data = await res.json();
-      if (data.success && Array.isArray(data.properties) && data.properties.length > 0) {
+      if (data.success && Array.isArray(data.properties)) {
+        backendResponded = true;
         remoteProperties = data.properties;
       }
     }
@@ -1147,63 +1164,78 @@ export async function fetchPropertiesFromSupabase(): Promise<MarketplaceProperty
     console.warn('[Backend Properties Sync Warning]:', err.message);
   }
 
-  // 2. Direct Supabase REST API fallback
-  if (remoteProperties.length === 0) {
+  // 2. Direct Supabase REST API fallback (strictly active + payment_verified + unexpired only)
+  if (!backendResponded) {
     try {
-      const supaRes = await fetch(`${SUPABASE_REST_URL}/real_estate_properties?order=created_at.desc`, {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+      const supaRes = await fetch(
+        `${SUPABASE_REST_URL}/real_estate_properties?approval_status=eq.ACTIVE&is_active=eq.true&payment_status=eq.PAYMENT_VERIFIED&status=eq.active&order=is_featured.desc,activated_at.desc,created_at.desc`,
+        {
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+          }
         }
-      });
+      );
       if (supaRes.ok) {
         const rows = await supaRes.json();
-        if (Array.isArray(rows) && rows.length > 0) {
-          remoteProperties = rows.map((row: any) => ({
-            id: row.id,
-            title: row.title,
-            price: row.price,
-            numericPrice: parseFloat(row.numeric_price || '0'),
-            priceUnit: row.price_unit,
-            listingType: row.listing_type,
-            propertyCategory: row.property_category,
-            propertyType: row.property_type,
-            location: row.location,
-            areaSqFt: parseFloat(row.area_sq_ft || '0'),
-            bedrooms: row.bedrooms,
-            bathrooms: row.bathrooms,
-            furnishing: row.furnishing,
-            propertyAge: row.property_age,
-            floor: row.floor,
-            totalFloors: row.total_floors,
-            parking: row.parking,
-            description: row.description,
-            sellerType: row.seller_type,
-            contactName: row.contact_name,
-            contactNumber: row.contact_number,
-            whatsappNumber: row.whatsapp_number,
-            email: row.email,
-            photos: (Array.isArray(row.photos) ? row.photos : (typeof row.photos === 'string' ? JSON.parse(row.photos || '[]') : [])).map((img: string) =>
-              img && img.startsWith('blob:')
+        if (Array.isArray(rows)) {
+          backendResponded = true;
+          const nowMs = Date.now();
+          remoteProperties = rows
+            .filter((row: any) => !row.expires_at || new Date(row.expires_at).getTime() > nowMs)
+            .map((row: any) => ({
+              id: row.id,
+              sellerId: row.seller_id,
+              title: row.title,
+              price: row.price,
+              numericPrice: parseFloat(row.numeric_price || '0'),
+              priceUnit: row.price_unit,
+              listingType: row.listing_type,
+              propertyCategory: row.property_category,
+              propertyType: row.property_type,
+              location: row.location,
+              address: row.address || row.location,
+              areaSqFt: parseFloat(row.area_sq_ft || '0'),
+              bedrooms: row.bedrooms,
+              bathrooms: row.bathrooms,
+              furnishing: row.furnishing,
+              propertyAge: row.property_age,
+              floor: row.floor,
+              totalFloors: row.total_floors,
+              parking: row.parking,
+              description: row.description,
+              sellerType: row.seller_type,
+              contactName: row.contact_name,
+              contactNumber: row.contact_number,
+              whatsappNumber: row.whatsapp_number,
+              photos: (Array.isArray(row.photos) ? row.photos : (typeof row.photos === 'string' ? JSON.parse(row.photos || '[]') : [])).map((img: string) =>
+                img && img.startsWith('blob:')
+                  ? 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&q=80'
+                  : img
+              ),
+              videos: Array.isArray(row.videos) ? row.videos : (typeof row.videos === 'string' ? JSON.parse(row.videos || '[]') : []),
+              coverImage: row.cover_image && row.cover_image.startsWith('blob:')
                 ? 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&q=80'
-                : img
-            ),
-            videos: Array.isArray(row.videos) ? row.videos : (typeof row.videos === 'string' ? JSON.parse(row.videos || '[]') : []),
-            coverImage: row.cover_image && row.cover_image.startsWith('blob:')
-              ? 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&q=80'
-              : row.cover_image,
-            images: (Array.isArray(row.images) ? row.images : (typeof row.images === 'string' ? JSON.parse(row.images || '[]') : [])).map((img: string) =>
-              img && img.startsWith('blob:')
-                ? 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&q=80'
-                : img
-            ),
-            isVerified: Boolean(row.is_verified),
-            status: row.status,
-            specifications: typeof row.specifications === 'object' ? row.specifications : (typeof row.specifications === 'string' ? JSON.parse(row.specifications || '{}') : {}),
-            owner: typeof row.owner === 'object' ? row.owner : (typeof row.owner === 'string' ? JSON.parse(row.owner || '{}') : {}),
-            isSaved: Boolean(row.is_saved),
-            createdAt: row.created_at
-          }));
+                : row.cover_image,
+              images: (Array.isArray(row.images) ? row.images : (typeof row.images === 'string' ? JSON.parse(row.images || '[]') : [])).map((img: string) =>
+                img && img.startsWith('blob:')
+                  ? 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&q=80'
+                  : img
+              ),
+              isVerified: Boolean(row.is_verified),
+              isFeatured: Boolean(row.is_featured),
+              approvalStatus: row.approval_status,
+              paymentStatus: row.payment_status,
+              isActive: Boolean(row.is_active),
+              expiresAt: row.expires_at,
+              activatedAt: row.activated_at,
+              durationDays: row.duration_days,
+              status: row.status,
+              specifications: typeof row.specifications === 'object' ? row.specifications : (typeof row.specifications === 'string' ? JSON.parse(row.specifications || '{}') : {}),
+              owner: typeof row.owner === 'object' ? row.owner : (typeof row.owner === 'string' ? JSON.parse(row.owner || '{}') : {}),
+              isSaved: Boolean(row.is_saved),
+              createdAt: row.created_at
+            }));
         }
       }
     } catch (supaErr: any) {
@@ -1211,26 +1243,21 @@ export async function fetchPropertiesFromSupabase(): Promise<MarketplaceProperty
     }
   }
 
-  if (remoteProperties.length > 0) {
-    const propMap = new Map<string, MarketplaceProperty>();
-    for (const init of INITIAL_PROPERTIES) {
-      propMap.set(init.id, init);
-    }
-    for (const r of remoteProperties) {
-      propMap.set(r.id, r);
-    }
-    const merged = Array.from(propMap.values()).sort((a, b) => {
-      const aIsCustom = !INITIAL_PROPERTIES.some((ip) => ip.id === a.id);
-      const bIsCustom = !INITIAL_PROPERTIES.some((ip) => ip.id === b.id);
-      if (aIsCustom && !bIsCustom) return -1;
-      if (!aIsCustom && bIsCustom) return 1;
-      return 0;
-    });
-    saveStoredProperties(merged);
+  if (backendResponded) {
+    // Preserve local isSaved bookmark flags across live DB refreshes
+    const savedSet = new Set(getStoredProperties().filter((p) => p.isSaved).map((p) => p.id));
+    const sorted = remoteProperties
+      .map((r) => ({ ...r, isSaved: Boolean(r.isSaved || savedSet.has(r.id)) }))
+      .sort((a, b) => {
+        if (a.isFeatured && !b.isFeatured) return -1;
+        if (!a.isFeatured && b.isFeatured) return 1;
+        return 0;
+      });
+    saveStoredProperties(sorted);
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('marketplace_properties_updated', { detail: merged }));
+      window.dispatchEvent(new CustomEvent('marketplace_properties_updated', { detail: sorted }));
     }
-    return merged;
+    return sorted;
   }
 
   return getStoredProperties();
@@ -1240,21 +1267,28 @@ export function getStoredProperties(): MarketplaceProperty[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PROPERTIES);
     if (!raw) {
-      saveStoredProperties(INITIAL_PROPERTIES);
-      return INITIAL_PROPERTIES;
+      return [];
     }
     const parsed: MarketplaceProperty[] = JSON.parse(raw);
-    return parsed.map((prop) => ({
-      ...prop,
-      images: (prop.images || []).map((img) =>
-        img && img.startsWith('blob:')
-          ? 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&q=80'
-          : img
-      )
-    }));
+    const nowMs = Date.now();
+    return parsed
+      .filter((prop) => {
+        if (prop.approvalStatus && prop.approvalStatus !== 'ACTIVE') return false;
+        if (prop.isActive === false) return false;
+        if (prop.expiresAt && new Date(prop.expiresAt).getTime() <= nowMs) return false;
+        return true;
+      })
+      .map((prop) => ({
+        ...prop,
+        images: (prop.images || []).map((img) =>
+          img && img.startsWith('blob:')
+            ? 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&q=80'
+            : img
+        )
+      }));
   } catch (err) {
     console.error('Error loading properties:', err);
-    return INITIAL_PROPERTIES;
+    return [];
   }
 }
 
@@ -1266,69 +1300,124 @@ export function saveStoredProperties(properties: MarketplaceProperty[]): void {
   }
 }
 
-export function addStoredProperty(property: MarketplaceProperty): MarketplaceProperty {
-  const current = getStoredProperties();
-  const updated = [property, ...current];
-  saveStoredProperties(updated);
-
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('marketplace_properties_updated', { detail: updated }));
-  }
-
-  // 1. Dual-write to backend API
-  fetch(`${API_BASE}/marketplace/properties`, {
+/**
+ * Submit a Real Estate Advertisement for Admin approval.
+ * NEVER inserts directly as active/public!
+ */
+export async function submitPropertyAdvertisement(
+  property: MarketplaceProperty
+): Promise<{ success: boolean; message: string; property?: MarketplaceProperty; error?: string }> {
+  const res = await fetch(`${API_BASE}/marketplace/properties`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getMarketplaceAuthHeaders(),
     body: JSON.stringify(property)
-  }).catch((err) => {
-    console.warn('[Backend Property POST Warning]:', err.message);
   });
-
-  // 2. Direct write to Supabase REST API
-  const supaProp = {
-    id: property.id,
-    title: property.title,
-    price: property.price,
-    numeric_price: property.numericPrice || 0,
-    price_unit: property.priceUnit,
-    listing_type: property.listingType,
-    property_category: property.propertyCategory || 'Residential',
-    property_type: property.propertyType,
-    location: property.location,
-    area_sq_ft: property.areaSqFt || 0,
-    bedrooms: property.bedrooms || 0,
-    bathrooms: property.bathrooms || 0,
-    furnishing: property.furnishing || null,
-    description: property.description || '',
-    seller_type: property.sellerType || 'Owner',
-    contact_name: property.contactName || property.owner?.name || null,
-    contact_number: property.contactNumber || property.owner?.phone || null,
-    whatsapp_number: property.whatsappNumber || property.owner?.whatsapp || null,
-    email: property.email || null,
-    photos: property.photos || [],
-    videos: property.videos || [],
-    images: property.images || [],
-    specifications: property.specifications || {},
-    owner: property.owner || {},
-    status: 'active',
-    is_verified: true,
-    created_at: new Date().toISOString()
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    return {
+      success: false,
+      message: data.error || 'Failed to submit property advertisement',
+      error: data.error || 'Submission failed'
+    };
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('my_real_estate_ads_updated', { detail: data.property }));
+  }
+  return {
+    success: true,
+    message:
+      data.message || 'Your property advertisement has been submitted successfully. Waiting for admin approval.',
+    property: data.property
   };
+}
 
-  fetch(`${SUPABASE_REST_URL}/real_estate_properties`, {
-    method: 'POST',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation'
-    },
-    body: JSON.stringify(supaProp)
-  }).catch((err) => {
-    console.warn('[Direct Supabase Property POST Warning]:', err.message);
+export function addStoredProperty(property: MarketplaceProperty): MarketplaceProperty {
+  submitPropertyAdvertisement(property).catch((err) => {
+    console.warn('[Backend Property Submit Warning]:', err?.message || err);
   });
+  return {
+    ...property,
+    approvalStatus: 'PENDING_APPROVAL',
+    paymentStatus: 'PAYMENT_PENDING',
+    isActive: false,
+    isVerified: false,
+    status: 'pending_approval'
+  };
+}
 
-  return property;
+export async function fetchActiveAdPackages(): Promise<AdvertisementPackage[]> {
+  try {
+    const res = await fetch(`${API_BASE}/marketplace/ad-packages`);
+    const data = await res.json();
+    return data.packages || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchMyRealEstateAds(): Promise<{
+  ads: MarketplaceProperty[];
+  notifications: any[];
+}> {
+  const res = await fetch(`${API_BASE}/marketplace/my-properties`, {
+    headers: getMarketplaceAuthHeaders()
+  });
+  if (!res.ok) {
+    return { ads: [], notifications: [] };
+  }
+  const data = await res.json();
+  return {
+    ads: data.ads || [],
+    notifications: data.notifications || []
+  };
+}
+
+export async function editMyRealEstateAd(
+  id: string,
+  updates: Partial<MarketplaceProperty>
+): Promise<{ success: boolean; message?: string; property?: MarketplaceProperty; error?: string }> {
+  const res = await fetch(`${API_BASE}/marketplace/my-properties/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: getMarketplaceAuthHeaders(),
+    body: JSON.stringify(updates)
+  });
+  const data = await res.json();
+  if (data.success && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('my_real_estate_ads_updated', { detail: data.property }));
+  }
+  return data;
+}
+
+export async function initiateMyAdPayment(
+  id: string,
+  payload: { paymentMethod: string; transactionId?: string; notes?: string }
+): Promise<{ success: boolean; message?: string; payment?: any; error?: string }> {
+  const res = await fetch(`${API_BASE}/marketplace/my-properties/${encodeURIComponent(id)}/initiate-payment`, {
+    method: 'POST',
+    headers: getMarketplaceAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (data.success && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('my_real_estate_ads_updated'));
+  }
+  return data;
+}
+
+export async function requestMyAdRenewal(
+  id: string,
+  payload: { packageId?: string; notes?: string }
+): Promise<{ success: boolean; message?: string; property?: MarketplaceProperty; error?: string }> {
+  const res = await fetch(`${API_BASE}/marketplace/my-properties/${encodeURIComponent(id)}/request-renewal`, {
+    method: 'POST',
+    headers: getMarketplaceAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (data.success && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('my_real_estate_ads_updated'));
+  }
+  return data;
 }
 
 export function updateStoredProperty(updatedProperty: MarketplaceProperty): void {
@@ -1342,27 +1431,11 @@ export function updateStoredProperty(updatedProperty: MarketplaceProperty): void
 
   fetch(`${API_BASE}/marketplace/properties/${updatedProperty.id}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getMarketplaceAuthHeaders(),
     body: JSON.stringify(updatedProperty)
   }).catch((err) => {
     console.warn('[Backend Property PATCH Warning]:', err.message);
   });
-
-  fetch(`${SUPABASE_REST_URL}/real_estate_properties?id=eq.${updatedProperty.id}`, {
-    method: 'PATCH',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      title: updatedProperty.title,
-      price: updatedProperty.price,
-      description: updatedProperty.description,
-      status: updatedProperty.status,
-      updated_at: new Date().toISOString()
-    })
-  }).catch(() => {});
 }
 
 export function deleteStoredProperty(id: string): void {
@@ -1375,18 +1448,11 @@ export function deleteStoredProperty(id: string): void {
   }
 
   fetch(`${API_BASE}/marketplace/properties/${id}`, {
-    method: 'DELETE'
+    method: 'DELETE',
+    headers: getMarketplaceAuthHeaders()
   }).catch((err) => {
     console.warn('[Backend Property DELETE Warning]:', err.message);
   });
-
-  fetch(`${SUPABASE_REST_URL}/real_estate_properties?id=eq.${id}`, {
-    method: 'DELETE',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-    }
-  }).catch(() => {});
 }
 
 export function toggleStoredPropertySaved(id: string): boolean {
