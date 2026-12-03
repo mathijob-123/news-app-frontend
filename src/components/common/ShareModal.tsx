@@ -15,28 +15,32 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
   const [isDownloading, setIsDownloading] = useState(false);
 
   // Resolves the public rich preview URL for video reels
-  // Priority:
-  // 1. Explicit custom domain from environment variable (VITE_CUSTOM_DOMAIN or VITE_SITE_URL)
-  // 2. In web browser: dynamic window.location.origin (automatically picks up custom domain in Vercel)
-  // 3. Fallback: production backend Vercel URL
+  // Always uses the canonical public spotlight360.in domain in APK and web
   const getShareBaseUrl = (): string => {
     const envDomain = (import.meta.env.VITE_CUSTOM_DOMAIN || import.meta.env.VITE_SITE_URL) as string | undefined;
-    if (envDomain && envDomain.trim()) {
+    if (envDomain && envDomain.trim() && !envDomain.includes('vercel.app')) {
       return envDomain.trim().replace(/\/+$/, '');
     }
 
     if (typeof window !== 'undefined' && window.location.origin) {
+      const origin = window.location.origin.replace(/\/+$/, '');
+      const hostname = (window.location.hostname || '').toLowerCase();
       const isCapacitorLocal =
         window.location.protocol === 'capacitor:' ||
         window.location.protocol === 'file:' ||
-        (window.location.hostname === 'localhost' && !window.location.port);
+        hostname === 'localhost' ||
+        hostname === '127.0.0.1';
 
-      if (!isCapacitorLocal && !window.location.origin.includes('localhost')) {
-        return window.location.origin.replace(/\/+$/, '');
+      // If running on custom domain (e.g. spotlight360.in or www.spotlight360.in), keep canonical www.spotlight360.in
+      if (!isCapacitorLocal) {
+        if (hostname === 'spotlight360.in' || hostname === 'www.spotlight360.in') {
+          return 'https://www.spotlight360.in';
+        }
+        return origin;
       }
     }
 
-    return 'https://news-app-backend-mathis-projects-a3546874.vercel.app';
+    return 'https://www.spotlight360.in';
   };
 
   const getShareUrl = () => {
@@ -53,7 +57,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
     post.district ||
     'Hyperlocal Report';
 
-  const shareMessage = `🔴 Spotlight 360 | Ground Report\n📍 Location: ${locationText}\n🎬 Headline: ${shareTitle}\n\n▶️ Watch Reel Link:\n${shareUrl}`;
+  const shareTextWithoutUrl = `🔴 Spotlight 360 | Ground Report\n📍 Location: ${locationText}\n🎬 Headline: ${shareTitle}`;
+  const shareMessage = `${shareTextWithoutUrl}\n\n▶️ Watch Reel:\n${shareUrl}`;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -77,7 +82,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
       try {
         await Share.share({
           title: shareTitle,
-          text: shareMessage,
+          text: shareTextWithoutUrl,
           url: shareUrl,
           dialogTitle: 'Share Video Link'
         });
@@ -156,7 +161,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
       try {
         await Share.share({
           title: shareTitle,
-          text: shareMessage,
+          text: shareTextWithoutUrl,
           url: shareUrl,
           dialogTitle: 'Share to Instagram'
         });
