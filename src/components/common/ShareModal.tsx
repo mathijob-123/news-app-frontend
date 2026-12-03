@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Copy, Check, Send, Share2, Download, Video, Loader2, Link2 } from 'lucide-react';
+import { X, Copy, Check, Send, Share2, Download, Video, Loader2, Link2, Film } from 'lucide-react';
 import { Share } from '@capacitor/share';
+import { Filesystem, Directory } from '@capacitor/filesystem';
 import type { VideoPost } from '../../types';
 import { API_BASE } from '../../services/apiConfig';
 
@@ -13,6 +14,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
   const [copied, setCopied] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isSharingVideoFile, setIsSharingVideoFile] = useState(false);
 
   // Resolves the public rich preview URL for video reels
   // Always uses the canonical public spotlight360.in domain in APK and web
@@ -223,6 +225,97 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
   };
 
   /**
+   * Optional: Share actual MP4 Video File + Link (WhatsApp renders playable video with Play icon & duration like Instagram)
+   */
+  const handleShareVideoFile = async () => {
+    if (!post.mediaUrl || isSharingVideoFile) return;
+    setIsSharingVideoFile(true);
+    showToast('Preparing playable video for WhatsApp / Apps...');
+
+    const cleanHeadline = (post.headline || 'spotlight360_reel')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 30);
+    const filename = `${cleanHeadline}_${Date.now()}.mp4`;
+
+    const isNativeCapacitor =
+      typeof window !== 'undefined' &&
+      (window.location.protocol === 'capacitor:' ||
+        window.location.protocol === 'file:' ||
+        (window.location.hostname === 'localhost' && !window.location.port));
+
+    try {
+      let blob: Blob | null = null;
+      try {
+        const res = await fetch(post.mediaUrl, { mode: 'cors' });
+        if (res.ok) blob = await res.blob();
+      } catch {}
+
+      if (!blob || blob.size < 1000) {
+        const proxyUrl = `${API_BASE}/media-download?url=${encodeURIComponent(post.mediaUrl)}&filename=${encodeURIComponent(filename)}`;
+        const res = await fetch(proxyUrl);
+        if (res.ok) blob = await res.blob();
+      }
+
+      if (!blob) {
+        await handleShareLink();
+        return;
+      }
+
+      // 1. Native Android APK: write MP4 to app cache directory and pass file URI to Capacitor Share
+      if (isNativeCapacitor) {
+        const base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const result = typeof reader.result === 'string' ? reader.result : '';
+            resolve(result.includes(',') ? result.split(',')[1] : result);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(blob!);
+        });
+
+        const saved = await Filesystem.writeFile({
+          path: filename,
+          data: base64Data,
+          directory: Directory.Cache
+        });
+
+        await Share.share({
+          title: shareTitle,
+          text: shareMessage,
+          files: [saved.uri],
+          dialogTitle: 'Share Reel Video (MP4)'
+        });
+        showToast('✓ Playable video shared!');
+        onClose();
+        return;
+      }
+
+      // 2. Mobile Browser Web Share Level 2 (shares MP4 file directly)
+      const videoFile = new File([blob], filename, { type: 'video/mp4' });
+      if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [videoFile] })) {
+        await navigator.share({
+          files: [videoFile],
+          title: shareTitle,
+          text: shareMessage
+        });
+        showToast('✓ Playable video shared!');
+        onClose();
+        return;
+      }
+
+      // Fallback on desktop browser without file share support -> share rich thumbnail link directly
+      await handleShareLink();
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('[Share Video File fallback to link]:', err);
+        await handleShareLink();
+      }
+    } finally {
+      setIsSharingVideoFile(false);
+    }
+  };
+
+  /**
    * Optional: Download the MP4 file to gallery
    */
   const handleDownloadVideo = async () => {
@@ -398,31 +491,61 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
           </div>
         </div>
 
-        {/* PRIMARY ACTION: SHARE VIDEO LINK DIRECTLY */}
-        <button
-          onClick={handleShareLink}
-          style={{
-            width: '100%',
-            padding: '14px 16px',
-            borderRadius: '14px',
-            background: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
-            color: '#ffffff',
-            border: 'none',
-            fontWeight: 800,
-            fontSize: '14px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '10px',
-            boxShadow: '0 4px 16px rgba(234, 88, 12, 0.35)',
-            marginBottom: '18px',
-            transition: 'all 0.2s ease'
-          }}
-        >
-          <Share2 size={18} />
-          <span>Share Video Link (WhatsApp / Apps)</span>
-        </button>
+        {/* PRIMARY ACTION: SHARE VIDEO LINK & PLAYABLE VIDEO FILE */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '18px' }}>
+          <button
+            onClick={handleShareLink}
+            style={{
+              width: '100%',
+              padding: '13px 16px',
+              borderRadius: '14px',
+              background: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
+              color: '#ffffff',
+              border: 'none',
+              fontWeight: 800,
+              fontSize: '14px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '10px',
+              boxShadow: '0 4px 16px rgba(234, 88, 12, 0.35)',
+              transition: 'all 0.2s ease'
+            }}
+          >
+            <Share2 size={18} />
+            <span>Share Video Link (WhatsApp / Apps)</span>
+          </button>
+
+          {post.type === 'video' && post.mediaUrl && (
+            <button
+              onClick={handleShareVideoFile}
+              disabled={isSharingVideoFile}
+              style={{
+                width: '100%',
+                padding: '11px 16px',
+                borderRadius: '12px',
+                background: '#fff7ed',
+                color: '#c2410c',
+                border: '1.5px solid #fdba74',
+                fontWeight: 800,
+                fontSize: '13px',
+                cursor: isSharingVideoFile ? 'wait' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
+            >
+              {isSharingVideoFile ? <Loader2 size={16} className="animate-spin" /> : <Film size={16} />}
+              <span>
+                {isSharingVideoFile
+                  ? 'Preparing Reel Video for WhatsApp...'
+                  : 'Share Playable Video (MP4 + Link)'}
+              </span>
+            </button>
+          )}
+        </div>
 
         {/* Share Action Grid */}
         <div
