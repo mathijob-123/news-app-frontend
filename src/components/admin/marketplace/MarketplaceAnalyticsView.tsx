@@ -29,7 +29,7 @@ export const MarketplaceAnalyticsView: React.FC<MarketplaceAnalyticsViewProps> =
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* 1. OLX / Buy & Sell Section */}
+      {/* 1. Buy & Sell Section */}
       <div
         style={{
           background: '#ffffff',
@@ -42,7 +42,7 @@ export const MarketplaceAnalyticsView: React.FC<MarketplaceAnalyticsViewProps> =
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
           <Tag size={18} color="#ff4500" />
           <h3 style={{ fontSize: '15px', fontWeight: 800, margin: 0, color: '#0f172a' }}>
-            OLX / Buy & Sell Marketplace Telemetry
+            Buy & Sell Marketplace Telemetry
           </h3>
         </div>
 

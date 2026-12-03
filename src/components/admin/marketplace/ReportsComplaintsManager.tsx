@@ -134,7 +134,7 @@ export const ReportsComplaintsManager: React.FC<ReportsComplaintsManagerProps> =
               }}
             >
               <option value="all">All Modules</option>
-              <option value="product">OLX Products</option>
+              <option value="product">Buy & Sell Products</option>
               <option value="job">Jobs</option>
               <option value="property">Real Estate</option>
               <option value="user">User Profiles</option>

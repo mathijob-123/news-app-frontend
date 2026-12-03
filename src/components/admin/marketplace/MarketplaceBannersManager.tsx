@@ -760,7 +760,7 @@ export const MarketplaceBannersManager: React.FC<MarketplaceBannersManagerProps>
           <div>
             <strong>Notice: Promotional Banner Section is turned OFF by Admin.</strong>
             <div style={{ marginTop: '2px', fontSize: '12px', opacity: 0.9 }}>
-              No promotional banners are visible to customers on OLX Marketplace or Real Estate pages. Click "Banner Section: Hidden (OFF)" above anytime to make it live.
+              No promotional banners are visible to customers on Buy & Sell Marketplace or Real Estate pages. Click "Banner Section: Hidden (OFF)" above anytime to make it live.
             </div>
           </div>
         </div>
@@ -1442,7 +1442,7 @@ export const MarketplaceBannersManager: React.FC<MarketplaceBannersManagerProps>
                         {banner.targetScreen === 'real_estate'
                           ? '🏠 Real Estate'
                           : banner.targetScreen === 'olx'
-                          ? '🛍️ OLX Only'
+                          ? '🛍️ Buy & Sell Only'
                           : '🌐 All Screens'}
                       </span>
                     </div>
@@ -2474,12 +2474,12 @@ export const MarketplaceBannersManager: React.FC<MarketplaceBannersManagerProps>
                     fontWeight: 600
                   }}
                 >
-                  <option value="all">🌐 Everywhere (OLX Marketplace + Real Estate)</option>
-                  <option value="olx">🛍️ OLX Buy & Sell Marketplace Only</option>
+                  <option value="all">🌐 Everywhere (Buy & Sell + Real Estate)</option>
+                  <option value="olx">🛍️ Buy & Sell Marketplace Only</option>
                   <option value="real_estate">🏠 Real Estate & Property Screen Only</option>
                 </select>
                 <p style={{ margin: '4px 0 0 0', fontSize: '11px', color: '#64748b' }}>
-                  Choose which screens show this banner (or display across both OLX and Real Estate).
+                  Choose which screens show this banner (or display across both Buy & Sell and Real Estate).
                 </p>
               </div>
 

@@ -460,7 +460,7 @@ export const RealEstateProfileScreen: React.FC<RealEstateProfileScreenProps> = (
                       </span>
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '10px', fontWeight: 800, background: ad.listingType === 'Lease' || ad.listingType === 'Rent' ? '#e0f2fe' : '#fff7ed', color: ad.listingType === 'Lease' || ad.listingType === 'Rent' ? '#0369a1' : '#ea580c', padding: '2px 7px', borderRadius: '6px' }}>
-                          {ad.listingType === 'Rent' ? 'Lease' : ad.listingType === 'Buy' ? 'Sell' : ad.listingType}
+                          {ad.listingType === 'Buy' ? 'Sell' : ad.listingType}
                         </span>
                         {ad.isFeatured && (
                           <span style={{ fontSize: '10px', fontWeight: 800, background: '#fef3c7', color: '#b45309', padding: '2px 7px', borderRadius: '6px' }}>

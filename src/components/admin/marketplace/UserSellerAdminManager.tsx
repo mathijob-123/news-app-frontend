@@ -168,7 +168,7 @@ export const UserSellerAdminManager: React.FC<UserSellerAdminManagerProps> = ({
                 <th style={{ padding: '12px 16px' }}>User / Seller Profile</th>
                 <th style={{ padding: '12px 16px' }}>Contact & Location</th>
                 <th style={{ padding: '12px 16px' }}>Trust & Verification</th>
-                <th style={{ padding: '12px 16px' }}>Listings (OLX / Jobs / RE)</th>
+                <th style={{ padding: '12px 16px' }}>Listings (Buy & Sell / Jobs / RE)</th>
                 <th style={{ padding: '12px 16px' }}>Engagement</th>
                 <th style={{ padding: '12px 16px' }}>Reports</th>
                 <th style={{ padding: '12px 16px' }}>Status</th>
@@ -401,7 +401,7 @@ export const UserSellerAdminManager: React.FC<UserSellerAdminManagerProps> = ({
             {/* Dossier Tabs */}
             <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '0 16px' }}>
               {[
-                { id: 'olx', label: `OLX Products (${userActivity?.products?.length || 0})` },
+                { id: 'olx', label: `Buy & Sell Products (${userActivity?.products?.length || 0})` },
                 { id: 'properties', label: `Real Estate (${userActivity?.properties?.length || 0})` },
                 { id: 'jobs', label: `Job Posts (${userActivity?.jobs?.length || 0})` },
                 { id: 'reports', label: `Reports (${userActivity?.reports?.length || 0})` }

@@ -324,6 +324,9 @@ export const marketplaceAdminService = {
       headers: getAdminAuthHeaders()
     });
     const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || `Admin properties load failed (${res.status})`);
+    }
     return data.properties || [];
   },
 

@@ -234,7 +234,8 @@ export const RealEstateAdminManager: React.FC<RealEstateAdminManagerProps> = ({
       if (listingTypeFilter !== 'all') {
         const lt = String(p.listingType || '').toLowerCase();
         if (listingTypeFilter === 'Sell' && lt !== 'sell' && lt !== 'buy') return false;
-        if (listingTypeFilter === 'Lease' && lt !== 'lease' && lt !== 'rent') return false;
+        if (listingTypeFilter === 'Rent' && lt !== 'rent') return false;
+        if (listingTypeFilter === 'Lease' && lt !== 'lease') return false;
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -517,8 +518,9 @@ export const RealEstateAdminManager: React.FC<RealEstateAdminManagerProps> = ({
                   onChange={(e) => setListingTypeFilter(e.target.value)}
                   style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: 700, background: '#ffffff' }}
                 >
-                  <option value="all">All (Sell & Lease)</option>
+                  <option value="all">All (Sell / Rent / Lease)</option>
                   <option value="Sell">Sell</option>
+                  <option value="Rent">Rent</option>
                   <option value="Lease">Lease</option>
                 </select>
                 <button
@@ -606,7 +608,7 @@ export const RealEstateAdminManager: React.FC<RealEstateAdminManagerProps> = ({
                           </td>
                           <td style={{ padding: '10px 12px' }}>
                             <span style={{ padding: '2px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, background: prop.listingType === 'Lease' || prop.listingType === 'Rent' ? '#e0f2fe' : '#fff7ed', color: prop.listingType === 'Lease' || prop.listingType === 'Rent' ? '#0369a1' : '#ea580c' }}>
-                              {prop.listingType === 'Rent' ? 'Lease' : prop.listingType === 'Buy' ? 'Sell' : prop.listingType}
+                              {prop.listingType === 'Buy' ? 'Sell' : prop.listingType}
                             </span>
                             {prop.isFeatured && (
                               <div style={{ fontSize: '10px', fontWeight: 800, color: '#d97706', marginTop: '3px' }}>★ Featured</div>
@@ -751,9 +753,10 @@ export const RealEstateAdminManager: React.FC<RealEstateAdminManagerProps> = ({
                     <input value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px' }} />
                   </div>
                   <div>
-                    <label style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>Sell / Lease</label>
+                    <label style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>Sell / Rent / Lease</label>
                     <select value={editForm.listingType} onChange={(e) => setEditForm({ ...editForm, listingType: e.target.value })} style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px' }}>
                       <option value="Sell">Sell</option>
+                      <option value="Rent">Rent</option>
                       <option value="Lease">Lease</option>
                     </select>
                   </div>

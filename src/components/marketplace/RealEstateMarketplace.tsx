@@ -117,6 +117,7 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
   const listingTypes = [
     'All',
     'Sell',
+    'Rent',
     'Lease',
     'Commercial',
     'Land / Plot',
@@ -137,7 +138,9 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
         if (selectedListingType !== 'All') {
           if ((selectedListingType === 'Sell' || selectedListingType === 'Buy') && prop.listingType !== 'Buy' && prop.listingType !== 'Sell') {
             return false;
-          } else if ((selectedListingType === 'Lease' || selectedListingType === 'Rent') && prop.listingType !== 'Rent' && prop.listingType !== 'Lease') {
+          } else if (selectedListingType === 'Rent' && prop.listingType !== 'Rent') {
+            return false;
+          } else if (selectedListingType === 'Lease' && prop.listingType !== 'Lease') {
             return false;
           } else if (selectedListingType === 'Commercial' && prop.propertyCategory !== 'Commercial' && prop.listingType !== 'Commercial' && !prop.propertyType.toLowerCase().includes('commercial') && !prop.propertyType.toLowerCase().includes('office')) {
             return false;
@@ -616,7 +619,7 @@ export const RealEstateMarketplace: React.FC<RealEstateMarketplaceProps> = ({
                       color: '#ffffff'
                     }}
                   >
-                    {prop.listingType === 'Rent' ? 'For Lease' : prop.listingType === 'Buy' ? 'For Sell' : `For ${prop.listingType}`}
+                    {prop.listingType === 'Buy' ? 'For Sell' : `For ${prop.listingType}`}
                   </span>
 
                   {prop.isFeatured && (

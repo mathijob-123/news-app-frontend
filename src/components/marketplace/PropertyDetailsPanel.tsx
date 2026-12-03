@@ -321,7 +321,7 @@ export const PropertyDetailsPanel: React.FC<PropertyDetailsPanelProps> = ({
           <div className="p-price-row" style={{ marginTop: '8px' }}>
             <span className="p-detail-price">{property.price}</span>
             <span className="p-badge-negotiable">
-              {property.listingType === 'Rent' ? 'For Lease' : property.listingType === 'Buy' ? 'For Sell' : `For ${property.listingType}`}
+              {property.listingType === 'Buy' ? 'For Sell' : `For ${property.listingType}`}
             </span>
             {property.isFeatured && (
               <span style={{ padding: '3px 8px', borderRadius: '6px', fontSize: '10.5px', fontWeight: 800, background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#ffffff' }}>

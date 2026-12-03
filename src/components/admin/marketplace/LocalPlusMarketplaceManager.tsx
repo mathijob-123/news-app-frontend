@@ -53,15 +53,20 @@ export const LocalPlusMarketplaceManager: React.FC<LocalPlusMarketplaceManagerPr
   const [reports, setReports] = useState<AdminMarketplaceReport[]>([]);
   const [stats, setStats] = useState<MarketplaceStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [adminAuthWarning, setAdminAuthWarning] = useState<string | null>(null);
 
   // Load all marketplace data from server
   const loadMarketplaceData = async () => {
     setIsLoading(true);
+    setAdminAuthWarning(null);
     try {
       const [prods, jbs, props, usrs, reps, stts] = await Promise.all([
         marketplaceAdminService.getProducts().catch(() => []),
         marketplaceAdminService.getJobs().catch(() => []),
-        marketplaceAdminService.getProperties().catch(() => []),
+        marketplaceAdminService.getProperties().catch((err: any) => {
+          setAdminAuthWarning(err?.message || 'Unable to load Real Estate ads (check Admin sign-in).');
+          return [];
+        }),
         marketplaceAdminService.getUsers().catch(() => []),
         marketplaceAdminService.getReports().catch(() => []),
         marketplaceAdminService.getStats().catch(() => null)
@@ -280,7 +285,7 @@ export const LocalPlusMarketplaceManager: React.FC<LocalPlusMarketplaceManagerPr
               }}
             >
               <Tag size={16} />
-              <span>OLX / Buy & Sell</span>
+              <span>Buy & Sell</span>
               {products.length > 0 && (
                 <span style={{ fontSize: '10px', fontWeight: 800, background: '#f1f5f9', color: '#334155', padding: '1px 6px', borderRadius: '10px' }}>
                   {products.length}
@@ -448,6 +453,12 @@ export const LocalPlusMarketplaceManager: React.FC<LocalPlusMarketplaceManagerPr
           )}
         </div>
       </div>
+
+      {adminAuthWarning && (
+        <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '12.5px', fontWeight: 700 }}>
+          {adminAuthWarning}
+        </div>
+      )}
 
       {/* Subtab Active Views */}
       {activeSubTab === 'olx' && (

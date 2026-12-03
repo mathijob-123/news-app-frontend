@@ -119,8 +119,13 @@ export const AdminAuth: React.FC<AdminAuthProps> = ({
 
       if (validPasscodes.includes(inputPass) && isEmailAuthorized) {
         try {
+          const loginEmail =
+            adminEmail.trim().toLowerCase() === ADMIN_EMAIL ||
+            adminEmail.trim().toLowerCase() === 'jrinfotechponneri@gmail.com'
+              ? adminEmail.trim()
+              : ADMIN_EMAIL;
           const res = await loginAdmin({
-            identifier: adminEmail.trim(),
+            identifier: loginEmail,
             password: inputPass
           });
           if (res && res.user) {

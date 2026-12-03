@@ -50,12 +50,14 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadingMediaCount, setUploadingMediaCount] = useState(0);
+  const [stepError, setStepError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitMessage, setSubmitMessage] = useState('');
   const [createdProperty, setCreatedProperty] = useState<MarketplaceProperty | null>(null);
 
   // Step 1: Property Details
-  const [listingType, setListingType] = useState<'Sell' | 'Lease'>('Sell');
+  const [listingType, setListingType] = useState<'Sell' | 'Rent' | 'Lease'>('Sell');
   const [propertyCategory, setPropertyCategory] = useState<'Residential' | 'Commercial' | 'Land / Plot' | 'New Project'>('Residential');
   const [propertyType, setPropertyType] = useState('Apartment');
   const [title, setTitle] = useState('');
@@ -100,6 +102,8 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
       setCurrentStep(1);
       setIsSuccess(false);
       setIsSubmitting(false);
+      setUploadingMediaCount(0);
+      setStepError('');
       setSubmitError('');
       setSubmitMessage('');
       setCreatedProperty(null);
@@ -108,7 +112,7 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
 
       if (editingProperty) {
         const lt = String(editingProperty.listingType || 'Sell').toLowerCase();
-        setListingType(lt === 'lease' || lt === 'rent' ? 'Lease' : 'Sell');
+        setListingType(lt === 'rent' ? 'Rent' : lt === 'lease' ? 'Lease' : 'Sell');
         setPropertyCategory((editingProperty.propertyCategory as any) || 'Residential');
         setPropertyType(editingProperty.propertyType || 'Apartment');
         setTitle(editingProperty.title || '');
@@ -248,7 +252,7 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
       title: title.trim() || `${bedrooms} BHK ${propertyType} in ${location}`,
       price: price.trim(),
       numericPrice: parseInt(price.replace(/\D/g, '') || '0', 10),
-      priceUnit: listingType === 'Lease' ? 'month' : 'total',
+      priceUnit: listingType === 'Rent' || listingType === 'Lease' ? 'month' : 'total',
       listingType: listingType as PropertyListingType,
       propertyCategory,
       propertyType: propertyType as PropertyType,
@@ -479,7 +483,7 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                     Listing Type *
                   </label>
                   <div style={{ display: 'flex', gap: '8px' }}>
-                    {(['Sell', 'Lease'] as const).map((t) => (
+                    {(['Sell', 'Rent', 'Lease'] as const).map((t) => (
                       <button
                         key={t}
                         type="button"
@@ -496,7 +500,7 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                           cursor: 'pointer'
                         }}
                       >
-                        {t === 'Sell' ? '🏠 Sell' : '🔑 Lease'}
+                        {t === 'Sell' ? '🏠 Sell' : t === 'Rent' ? '🔑 Rent' : '🏢 Lease'}
                       </button>
                     ))}
                   </div>
@@ -760,9 +764,22 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                   />
                 </div>
 
+                {stepError && (
+                  <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '12px', fontWeight: 700 }}>
+                    {stepError}
+                  </div>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => setCurrentStep(2)}
+                  onClick={() => {
+                    if (!title.trim() || !price.trim() || !location.trim()) {
+                      setStepError('Please fill in Property Title, Expected Price, and Location before continuing.');
+                      return;
+                    }
+                    setStepError('');
+                    setCurrentStep(2);
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -825,16 +842,15 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                       onChange={async (e) => {
                         const files = e.target.files;
                         if (files && files.length > 0) {
+                          setUploadingMediaCount((c) => c + files.length);
                           for (const file of Array.from(files)) {
                             try {
                               const r2Url = await uploadMarketplaceMediaToR2(file, file.name, 'realestate');
                               handleAddPhoto(r2Url);
-                            } catch {
-                              const reader = new FileReader();
-                              reader.onload = (ev) => {
-                                if (ev.target?.result) handleAddPhoto(ev.target.result as string);
-                              };
-                              reader.readAsDataURL(file);
+                            } catch (err: any) {
+                              alert(err?.message || 'Photo upload failed. Please try a smaller image.');
+                            } finally {
+                              setUploadingMediaCount((c) => Math.max(0, c - 1));
                             }
                           }
                           e.target.value = '';
@@ -868,15 +884,14 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
                         if (file) {
+                          setUploadingMediaCount((c) => c + 1);
                           try {
                             const r2Url = await uploadMarketplaceMediaToR2(file, file.name, 'realestate');
                             handleAddVideo(r2Url);
-                          } catch {
-                            const reader = new FileReader();
-                            reader.onload = (ev) => {
-                              if (ev.target?.result) handleAddVideo(ev.target.result as string);
-                            };
-                            reader.readAsDataURL(file);
+                          } catch (err: any) {
+                            alert(err?.message || 'Video upload failed. Please try a smaller video.');
+                          } finally {
+                            setUploadingMediaCount((c) => Math.max(0, c - 1));
                           }
                           e.target.value = '';
                         }
@@ -910,15 +925,14 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
                         if (file) {
+                          setUploadingMediaCount((c) => c + 1);
                           try {
                             const r2Url = await uploadMarketplaceMediaToR2(file, file.name, 'realestate');
                             handleAddPhoto(r2Url);
-                          } catch {
-                            const reader = new FileReader();
-                            reader.onload = (ev) => {
-                              if (ev.target?.result) handleAddPhoto(ev.target.result as string);
-                            };
-                            reader.readAsDataURL(file);
+                          } catch (err: any) {
+                            alert(err?.message || 'Camera photo upload failed.');
+                          } finally {
+                            setUploadingMediaCount((c) => Math.max(0, c - 1));
                           }
                           e.target.value = '';
                         }
@@ -952,16 +966,15 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                       onChange={async (e) => {
                         const files = e.target.files;
                         if (files && files.length > 0) {
+                          setUploadingMediaCount((c) => c + files.length);
                           for (const file of Array.from(files)) {
                             try {
                               const r2Url = await uploadMarketplaceMediaToR2(file, file.name, 'realestate');
                               handleAddPhoto(r2Url);
-                            } catch {
-                              const reader = new FileReader();
-                              reader.onload = (ev) => {
-                                if (ev.target?.result) handleAddPhoto(ev.target.result as string);
-                              };
-                              reader.readAsDataURL(file);
+                            } catch (err: any) {
+                              alert(err?.message || 'Gallery upload failed.');
+                            } finally {
+                              setUploadingMediaCount((c) => Math.max(0, c - 1));
                             }
                           }
                           e.target.value = '';
@@ -1165,6 +1178,12 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                   ))}
                 </div>
 
+                {uploadingMediaCount > 0 && (
+                  <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#fff7ed', border: '1px solid #fed7aa', color: '#ea580c', fontSize: '12px', fontWeight: 700, textAlign: 'center' }}>
+                    Uploading {uploadingMediaCount} media file(s)... Please wait before continuing.
+                  </div>
+                )}
+
                 {/* Step Navigation */}
                 <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
                   <button
@@ -1176,10 +1195,11 @@ export const PostPropertyModal: React.FC<PostPropertyModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={uploadingMediaCount > 0}
                     onClick={() => setCurrentStep(3)}
-                    style={{ flex: 2, padding: '10px', borderRadius: '8px', background: 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)', color: '#ffffff', fontWeight: 700, fontSize: '12.5px', border: 'none', cursor: 'pointer' }}
+                    style={{ flex: 2, padding: '10px', borderRadius: '8px', background: uploadingMediaCount > 0 ? '#94a3b8' : 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)', color: '#ffffff', fontWeight: 700, fontSize: '12.5px', border: 'none', cursor: uploadingMediaCount > 0 ? 'wait' : 'pointer' }}
                   >
-                    Next: Contact Details
+                    {uploadingMediaCount > 0 ? 'Uploading Media...' : 'Next: Contact Details'}
                   </button>
                 </div>
               </div>

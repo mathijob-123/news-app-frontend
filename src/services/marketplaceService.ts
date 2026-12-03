@@ -97,16 +97,53 @@ export async function uploadMarketplaceMediaToR2(
   filename?: string,
   folder: 'marketplace' | 'realestate' | 'jobs' = 'marketplace'
 ): Promise<string> {
+  const isVideo = Boolean(file.type && file.type.includes('video'));
+  const name = filename || (file instanceof File ? file.name : `media_${Date.now()}.${isVideo ? 'mp4' : 'jpg'}`);
+  const contentType = file.type || (isVideo ? 'video/mp4' : 'image/jpeg');
+
+  // 1. For videos or larger files, try Presigned R2 PUT first (avoids 4.5MB Vercel serverless payload limit)
+  if (isVideo || file.size > 2 * 1024 * 1024) {
+    try {
+      const presignRes = await fetch(`${API_BASE}/upload/presign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: name, contentType, folder })
+      });
+      if (presignRes.ok) {
+        const presignData = await presignRes.json();
+        if (presignData.success && presignData.uploadUrl && presignData.publicUrl) {
+          const putRes = await fetch(presignData.uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': contentType },
+            body: file
+          });
+          if (putRes.ok) {
+            return presignData.publicUrl;
+          }
+        }
+      }
+    } catch (presignErr: any) {
+      console.warn('[Presigned R2 upload warning]:', presignErr?.message);
+    }
+  }
+
   try {
-    const fileBase64 = await compressImageToBase64(file);
-    const name = filename || (file instanceof File ? file.name : `media_${Date.now()}.${file.type?.includes('video') ? 'mp4' : 'jpg'}`);
+    const fileBase64 = isVideo ? await compressImageToBase64(file) : await compressImageToBase64(file, 1000, 1000, 0.78);
+    // Guard against exceeding Vercel 4.5MB JSON request limit
+    if (fileBase64.length > 3_800_000) {
+      if (isVideo) {
+        throw new Error('Video file is too large for direct upload. Please select a smaller video or paste a video link.');
+      }
+      const smallerBase64 = await compressImageToBase64(file, 800, 800, 0.65);
+      return smallerBase64;
+    }
 
     const res = await fetch(`${API_BASE}/upload/direct`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         filename: name,
-        contentType: file.type || (file.type?.includes('video') ? 'video/mp4' : 'image/jpeg'),
+        contentType,
         fileBase64,
         folder
       })
@@ -118,11 +155,14 @@ export async function uploadMarketplaceMediaToR2(
         return data.publicUrl;
       }
     }
-    // If backend direct upload fails, fallback to permanent base64 URL
+    if (isVideo) {
+      throw new Error('Failed to upload video file. Please try a shorter video or paste a link.');
+    }
     return fileBase64;
   } catch (err: any) {
+    if (isVideo) throw err;
     console.warn('[Cloudflare R2 direct upload failed, fallback to persistent base64]:', err.message);
-    return compressImageToBase64(file);
+    return compressImageToBase64(file, 900, 900, 0.72);
   }
 }
 
@@ -1300,6 +1340,28 @@ export function saveStoredProperties(properties: MarketplaceProperty[]): void {
   }
 }
 
+const MY_PROPERTY_IDS_KEY = 'spotlight_my_property_ids_v1';
+
+function saveMySubmittedPropertyId(id: string) {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const raw = localStorage.getItem(MY_PROPERTY_IDS_KEY);
+    const existing: string[] = raw ? JSON.parse(raw) : [];
+    const next = Array.from(new Set([id, ...existing])).slice(0, 30);
+    localStorage.setItem(MY_PROPERTY_IDS_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+function getMySubmittedPropertyIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(MY_PROPERTY_IDS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Submit a Real Estate Advertisement for Admin approval.
  * NEVER inserts directly as active/public!
@@ -1312,13 +1374,25 @@ export async function submitPropertyAdvertisement(
     headers: getMarketplaceAuthHeaders(),
     body: JSON.stringify(property)
   });
-  const data = await res.json();
+  let data: any = {};
+  try {
+    data = await res.json();
+  } catch {
+    return {
+      success: false,
+      message: `Upload too large or server error (${res.status}). Please try fewer or smaller photos.`,
+      error: `HTTP ${res.status}`
+    };
+  }
   if (!res.ok || !data.success) {
     return {
       success: false,
       message: data.error || 'Failed to submit property advertisement',
       error: data.error || 'Submission failed'
     };
+  }
+  if (data.property?.id) {
+    saveMySubmittedPropertyId(data.property.id);
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('my_real_estate_ads_updated', { detail: data.property }));
@@ -1359,7 +1433,9 @@ export async function fetchMyRealEstateAds(): Promise<{
   ads: MarketplaceProperty[];
   notifications: any[];
 }> {
-  const res = await fetch(`${API_BASE}/marketplace/my-properties`, {
+  const localIds = getMySubmittedPropertyIds();
+  const qs = localIds.length > 0 ? `?ids=${encodeURIComponent(localIds.join(','))}` : '';
+  const res = await fetch(`${API_BASE}/marketplace/my-properties${qs}`, {
     headers: getMarketplaceAuthHeaders()
   });
   if (!res.ok) {
