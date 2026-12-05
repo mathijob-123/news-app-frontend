@@ -314,7 +314,7 @@ export const AppContent: React.FC = () => {
     isSidebarOpenMobile
   );
 
-  // When any modal opens (or when switching away from spots/feed), pause and mute all background videos immediately
+  // When any modal opens (or when switching away from spots/feed), pause all background videos without altering user mute preference
   useEffect(() => {
     if (isAnyModalOpen || (activeView !== 'spots' && activeView !== 'feed')) {
       window.dispatchEvent(new CustomEvent('lp:pause-all-videos'));
@@ -322,7 +322,6 @@ export const AppContent: React.FC = () => {
         if (!v.closest('.bottom-sheet-content')) {
           try {
             v.pause();
-            v.muted = true;
           } catch {
             // ignore
           }

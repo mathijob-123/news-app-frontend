@@ -13,7 +13,8 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
   onAdClick,
   onAdImpression
 }) => {
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hasTrackedImpression = useRef(false);
@@ -33,14 +34,20 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
 
             // Auto-play video ad when in view
             if (ad.adType === 'video' && videoRef.current && videoRef.current.paused) {
+              videoRef.current.muted = isMuted;
               videoRef.current
                 .play()
                 .then(() => {
+                  setAutoplayBlocked(false);
                   window.dispatchEvent(
                     new CustomEvent('lp:feed-video-playing', { detail: { id: ad.id } })
                   );
                 })
-                .catch(() => {});
+                .catch((err) => {
+                  if (err?.name !== 'AbortError' && !isMuted) {
+                    setAutoplayBlocked(true);
+                  }
+                });
             }
           } else if (!entry.isIntersecting || entry.intersectionRatio < 0.25) {
             // Auto-pause video ad when scrolled out of view
@@ -89,8 +96,15 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
   const toggleMute = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (videoRef.current) {
-      videoRef.current.muted = !videoRef.current.muted;
-      setIsMuted(videoRef.current.muted);
+      const nextMuted = !videoRef.current.muted;
+      videoRef.current.muted = nextMuted;
+      setIsMuted(nextMuted);
+      if (nextMuted) {
+        setAutoplayBlocked(false);
+      }
+      if (videoRef.current.paused) {
+        videoRef.current.play().then(() => setAutoplayBlocked(false)).catch(() => {});
+      }
     }
   };
 
@@ -364,6 +378,42 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
                 objectFit: 'contain'
               }}
             />
+            {/* Play with Sound prompt if browser blocks unmuted autoplay */}
+            {autoplayBlocked && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!videoRef.current) return;
+                  videoRef.current.muted = false;
+                  setIsMuted(false);
+                  setAutoplayBlocked(false);
+                  videoRef.current.play().catch(() => {});
+                }}
+                style={{
+                  position: 'absolute',
+                  top: '50%',
+                  left: '50%',
+                  transform: 'translate(-50%, -50%)',
+                  zIndex: 11,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  padding: '9px 15px',
+                  borderRadius: '999px',
+                  background: 'rgba(15, 23, 42, 0.85)',
+                  color: '#ffffff',
+                  border: '1.5px solid rgba(255, 255, 255, 0.3)',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  backdropFilter: 'blur(8px)'
+                }}
+              >
+                <Volume2 size={15} />
+                <span>Play with Sound</span>
+              </button>
+            )}
             {/* Audio Toggle Button */}
             <button
               onClick={toggleMute}

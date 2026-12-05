@@ -45,8 +45,8 @@ const formatPostDate = (dateStr?: string) => {
   }
 };
 
-// Global Instagram-style feed sound preference (shared across feed videos)
-let globalFeedMuted = true;
+// Global Instagram-style feed sound preference (shared across feed videos, unmuted by default)
+let globalFeedMuted = false;
 
 export const NewsCard: React.FC<NewsCardProps> = ({
   post,
@@ -59,6 +59,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
 }) => {
   const [isMuted, setIsMuted] = useState(globalFeedMuted);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [showSoundBadge, setShowSoundBadge] = useState(false);
   const soundBadgeTimeoutRef = useRef<any>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -104,25 +105,17 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 .play()
                 .then(() => {
                   setIsPlaying(true);
+                  setAutoplayBlocked(false);
                   // Notify other feed videos to immediately pause so only this active video plays
                   window.dispatchEvent(
                     new CustomEvent('lp:feed-video-playing', { detail: { id: post.id } })
                   );
                 })
-                .catch(() => {
-                  // If browser restricts unmuted autoplay, mute and immediately play
-                  if (videoRef.current && !videoRef.current.muted) {
-                    videoRef.current.muted = true;
-                    setIsMuted(true);
-                    videoRef.current
-                      .play()
-                      .then(() => {
-                        setIsPlaying(true);
-                        window.dispatchEvent(
-                          new CustomEvent('lp:feed-video-playing', { detail: { id: post.id } })
-                        );
-                      })
-                      .catch(() => {});
+                .catch((err) => {
+                  if (err?.name === 'AbortError') return;
+                  setIsPlaying(false);
+                  if (!globalFeedMuted) {
+                    setAutoplayBlocked(true);
                   }
                 });
             }
@@ -192,6 +185,9 @@ export const NewsCard: React.FC<NewsCardProps> = ({
     globalFeedMuted = nextMuted;
     videoRef.current.muted = nextMuted;
     setIsMuted(nextMuted);
+    if (nextMuted) {
+      setAutoplayBlocked(false);
+    }
 
     // Sync all feed cards so scrolling to next video honors current sound mode
     window.dispatchEvent(
@@ -205,12 +201,13 @@ export const NewsCard: React.FC<NewsCardProps> = ({
       setShowSoundBadge(false);
     }, 750);
 
-    // If user unmuted and video was paused, start playing
-    if (!nextMuted && videoRef.current.paused) {
+    // Start playing if video was paused (e.g. after autoplay restriction or explicit unmute)
+    if (videoRef.current.paused) {
       videoRef.current
         .play()
         .then(() => {
           setIsPlaying(true);
+          setAutoplayBlocked(false);
           window.dispatchEvent(
             new CustomEvent('lp:feed-video-playing', { detail: { id: post.id } })
           );
@@ -331,14 +328,76 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                     const center = rect.top + rect.height / 2;
                     if (center >= vh * 0.12 && center <= vh * 0.88) {
                       v.muted = globalFeedMuted;
-                      v.play().then(() => setIsPlaying(true)).catch(() => {});
+                      v.play()
+                        .then(() => {
+                          setIsPlaying(true);
+                          setAutoplayBlocked(false);
+                        })
+                        .catch((err) => {
+                          if (err?.name !== 'AbortError' && !globalFeedMuted) {
+                            setAutoplayBlocked(true);
+                          }
+                        });
                     }
                   }
                 }}
-                onPlay={() => setIsPlaying(true)}
+                onPlay={() => {
+                  setIsPlaying(true);
+                  setAutoplayBlocked(false);
+                }}
                 onPause={() => setIsPlaying(false)}
                 className="feed-media-video"
               />
+
+              {/* Play with Sound prompt when browser blocks unmuted autoplay */}
+              {autoplayBlocked && !isPlaying && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!videoRef.current) return;
+                    globalFeedMuted = false;
+                    setIsMuted(false);
+                    videoRef.current.muted = false;
+                    setAutoplayBlocked(false);
+                    window.dispatchEvent(
+                      new CustomEvent('lp:feed-sound-sync', { detail: { isMuted: false } })
+                    );
+                    videoRef.current
+                      .play()
+                      .then(() => {
+                        setIsPlaying(true);
+                        window.dispatchEvent(
+                          new CustomEvent('lp:feed-video-playing', { detail: { id: post.id } })
+                        );
+                      })
+                      .catch(() => {});
+                  }}
+                  style={{
+                    position: 'absolute',
+                    top: '50%',
+                    left: '50%',
+                    transform: 'translate(-50%, -50%)',
+                    zIndex: 8,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    padding: '10px 16px',
+                    borderRadius: '999px',
+                    background: 'rgba(15, 23, 42, 0.85)',
+                    color: '#ffffff',
+                    border: '1.5px solid rgba(255, 255, 255, 0.3)',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    backdropFilter: 'blur(8px)',
+                    boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
+                  }}
+                >
+                  <Volume2 size={16} />
+                  <span>Play with Sound</span>
+                </button>
+              )}
 
               {/* Instagram-style central tap sound badge */}
               {showSoundBadge && (

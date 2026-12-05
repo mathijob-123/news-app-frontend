@@ -117,6 +117,7 @@ const ReelCard: React.FC<ReelCardProps> = ({
   isSwipingRef
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [hasFirstFrame, setHasFirstFrame] = useState(false);
   const [isEnded, setIsEnded] = useState(false);
@@ -225,6 +226,7 @@ const ReelCard: React.FC<ReelCardProps> = ({
       playPromise
         .then(() => {
           setIsPlaying(true);
+          setAutoplayBlocked(false);
           clearBufferingIndicator();
           setHasPlaybackError(false);
           if (video.readyState >= 2) {
@@ -238,26 +240,10 @@ const ReelCard: React.FC<ReelCardProps> = ({
             return;
           }
           console.warn('[SpotsPlayer ReelCard Autoplay Notice]:', err);
-          if (videoRef.current && !videoRef.current.muted && isActiveRef.current && !isPausedRef.current) {
-            videoRef.current.muted = true;
-            onAutoMutedRef.current?.();
-            videoRef.current
-              .play()
-              .then(() => {
-                setIsPlaying(true);
-                clearBufferingIndicator();
-                if (videoRef.current && videoRef.current.readyState >= 2) {
-                  setHasFirstFrame(true);
-                }
-                onActiveReadyRef.current?.();
-              })
-              .catch(() => {
-                setIsPlaying(false);
-                clearBufferingIndicator();
-              });
-          } else {
-            setIsPlaying(false);
-            clearBufferingIndicator();
+          setIsPlaying(false);
+          clearBufferingIndicator();
+          if (!isMutedRef.current && isActiveRef.current && !isPausedRef.current) {
+            setAutoplayBlocked(true);
           }
         });
     }
@@ -299,6 +285,7 @@ const ReelCard: React.FC<ReelCardProps> = ({
     } else {
       video.pause();
       setIsPlaying(false);
+      setAutoplayBlocked(false);
       clearBufferingIndicator();
       setCaptionExpanded(false);
       setIsEnded(false);
@@ -362,6 +349,9 @@ const ReelCard: React.FC<ReelCardProps> = ({
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.muted = isMuted;
+      if (isMuted) {
+        setAutoplayBlocked(false);
+      }
     }
   }, [isMuted]);
 
@@ -443,9 +433,13 @@ const ReelCard: React.FC<ReelCardProps> = ({
     } else {
       if (videoRef.current) {
         if (videoRef.current.paused) {
+          videoRef.current.muted = isMutedRef.current;
           videoRef.current
             .play()
-            .then(() => setIsPlaying(true))
+            .then(() => {
+              setIsPlaying(true);
+              setAutoplayBlocked(false);
+            })
             .catch(() => {});
         } else {
           videoRef.current.pause();
@@ -645,8 +639,54 @@ const ReelCard: React.FC<ReelCardProps> = ({
         </div>
       )}
 
+      {/* Play with Sound prompt when browser blocks unmuted autoplay */}
+      {autoplayBlocked && !isPlaying && !isBuffering && !isEnded && !hasPlaybackError && isActive && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            const video = videoRef.current;
+            if (!video) return;
+            video.volume = 1;
+            video.muted = false;
+            setAutoplayBlocked(false);
+            video
+              .play()
+              .then(() => {
+                setIsPlaying(true);
+                clearBufferingIndicator();
+                onActiveReadyRef.current?.();
+              })
+              .catch(() => {});
+          }}
+          style={{
+            position: 'absolute',
+            top: '50%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            zIndex: 32,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '12px 20px',
+            borderRadius: '999px',
+            background: 'rgba(15, 23, 42, 0.85)',
+            color: '#ffffff',
+            border: '1.5px solid rgba(255, 255, 255, 0.35)',
+            fontSize: '14px',
+            fontWeight: 700,
+            cursor: 'pointer',
+            backdropFilter: 'blur(10px)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
+          }}
+        >
+          <Volume2 size={18} />
+          <span>Play with Sound</span>
+        </button>
+      )}
+
       {/* Pause Icon Indicator */}
-      {!isPlaying && !isBuffering && !isEnded && isActive && (
+      {!autoplayBlocked && !isPlaying && !isBuffering && !isEnded && isActive && (
         <div className="spots-play-indicator">
           <Play size={32} fill="#ffffff" style={{ marginLeft: '4px' }} />
         </div>
@@ -867,6 +907,16 @@ const ReelCard: React.FC<ReelCardProps> = ({
           className="rail-btn"
           onClick={(e) => {
             e.stopPropagation();
+            const nextMuted = !isMuted;
+            if (videoRef.current) {
+              videoRef.current.muted = nextMuted;
+              if (videoRef.current.paused && isActiveRef.current && !isPausedRef.current) {
+                videoRef.current.play().then(() => {
+                  setIsPlaying(true);
+                  setAutoplayBlocked(false);
+                }).catch(() => {});
+              }
+            }
             onToggleMute();
           }}
         >

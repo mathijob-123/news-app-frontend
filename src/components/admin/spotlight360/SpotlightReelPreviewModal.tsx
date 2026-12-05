@@ -39,12 +39,10 @@ export const SpotlightReelPreviewModal: React.FC<SpotlightReelPreviewModalProps>
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.currentTime = 0;
+      videoRef.current.muted = false;
+      setIsMuted(false);
       videoRef.current.play().catch(() => {
-        setIsMuted(true);
-        if (videoRef.current) {
-          videoRef.current.muted = true;
-          videoRef.current.play().catch(() => setIsPlaying(false));
-        }
+        setIsPlaying(false);
       });
     }
   }, [video]);
