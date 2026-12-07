@@ -24,7 +24,8 @@ import type {
   AdminNewsCounts,
   ManagedNewsPost,
   NewsAdminLogItem,
-  NewsCreatorProfile
+  NewsCreatorProfile,
+  NewsLocationItem
 } from '../../../types/newsFeed';
 import { NEWS_POST_CATEGORIES } from '../../../types/newsFeed';
 import { newsFeedService } from '../../../services/newsFeedService';
@@ -37,7 +38,8 @@ type AdminNewsTab =
   | 'breaking'
   | 'trending'
   | 'all'
-  | 'creators';
+  | 'creators'
+  | 'locations';
 
 export const AdminNewsManagement: React.FC<{ onRefreshParentData?: () => void }> = ({
   onRefreshParentData
@@ -71,21 +73,32 @@ export const AdminNewsManagement: React.FC<{ onRefreshParentData?: () => void }>
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [logs, setLogs] = useState<NewsAdminLogItem[]>([]);
 
+  // Manage Locations state
+  const [locations, setLocations] = useState<NewsLocationItem[]>([]);
+  const [newLocName, setNewLocName] = useState('');
+  const [newLocDistrict, setNewLocDistrict] = useState('Tiruvallur');
+  const [newLocState, setNewLocState] = useState('Tamil Nadu');
+  const [newLocOrder, setNewLocOrder] = useState('10');
+  const [editingLocation, setEditingLocation] = useState<NewsLocationItem | null>(null);
+  const [locBusy, setLocBusy] = useState(false);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [postsData, creatorsList] = await Promise.all([
+      const [postsData, creatorsList, locationsList] = await Promise.all([
         newsFeedService.getAdminPosts({
-          tab: subTab === 'creators' ? 'pending' : subTab,
+          tab: subTab === 'creators' || subTab === 'locations' ? 'pending' : subTab,
           search: search.trim() || undefined,
           category: categoryFilter === 'All' ? undefined : categoryFilter
         }),
-        subTab === 'creators' ? newsFeedService.adminGetCreators() : Promise.resolve(null)
+        subTab === 'creators' ? newsFeedService.adminGetCreators() : Promise.resolve(null),
+        newsFeedService.adminGetLocations().catch(() => null)
       ]);
       setPosts(postsData.items || []);
       if (postsData.counts) setCounts(postsData.counts);
       if (creatorsList) setCreators(creatorsList);
+      if (locationsList) setLocations(locationsList);
     } catch (err: any) {
       setError(err?.message || 'Failed to load news management data.');
     } finally {
@@ -195,6 +208,65 @@ export const AdminNewsManagement: React.FC<{ onRefreshParentData?: () => void }>
     }
   };
 
+  const handleSaveLocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newLocName.trim()) return;
+    setLocBusy(true);
+    try {
+      if (editingLocation) {
+        await newsFeedService.adminUpdateLocation(editingLocation.id, {
+          name: newLocName.trim(),
+          district: newLocDistrict.trim() || 'Tiruvallur',
+          state: newLocState.trim() || 'Tamil Nadu',
+          displayOrder: Number(newLocOrder) || 100
+        });
+      } else {
+        await newsFeedService.adminCreateLocation({
+          name: newLocName.trim(),
+          district: newLocDistrict.trim() || 'Tiruvallur',
+          state: newLocState.trim() || 'Tamil Nadu',
+          displayOrder: Number(newLocOrder) || (locations.length + 1)
+        });
+      }
+      setEditingLocation(null);
+      setNewLocName('');
+      setNewLocDistrict('Tiruvallur');
+      setNewLocState('Tamil Nadu');
+      setNewLocOrder(String(locations.length + 2));
+      await loadData();
+      onRefreshParentData?.();
+    } catch (err: any) {
+      alert(err?.message || 'Unable to save location.');
+    } finally {
+      setLocBusy(false);
+    }
+  };
+
+  const handleToggleLocationActive = async (loc: NewsLocationItem) => {
+    setBusyId(loc.id);
+    try {
+      await newsFeedService.adminUpdateLocation(loc.id, { isActive: !loc.isActive });
+      await loadData();
+    } catch (err: any) {
+      alert(err?.message || 'Toggle failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteLocation = async (loc: NewsLocationItem) => {
+    if (!window.confirm(`Delete location "${loc.name}" from News Feed hubs?`)) return;
+    setBusyId(loc.id);
+    try {
+      await newsFeedService.adminDeleteLocation(loc.id);
+      await loadData();
+    } catch (err: any) {
+      alert(err?.message || 'Delete failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const tabs: { id: AdminNewsTab; label: string; count?: number }[] = [
     { id: 'pending', label: 'Pending News', count: counts.pending },
     { id: 'approved', label: 'Approved News', count: counts.approved },
@@ -202,7 +274,8 @@ export const AdminNewsManagement: React.FC<{ onRefreshParentData?: () => void }>
     { id: 'breaking', label: 'Breaking News', count: counts.breaking },
     { id: 'trending', label: 'Trending News', count: counts.trending },
     { id: 'all', label: 'All News', count: counts.all },
-    { id: 'creators', label: 'News Creators', count: counts.creatorsTotal }
+    { id: 'creators', label: 'News Creators', count: counts.creatorsTotal },
+    { id: 'locations', label: 'Manage Locations', count: locations.filter((l) => l.isActive).length }
   ];
 
   return (
@@ -380,7 +453,7 @@ export const AdminNewsManagement: React.FC<{ onRefreshParentData?: () => void }>
           />
         </div>
 
-        {subTab !== 'creators' && (
+        {subTab !== 'creators' && subTab !== 'locations' && (
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
@@ -431,7 +504,240 @@ export const AdminNewsManagement: React.FC<{ onRefreshParentData?: () => void }>
       {/* MAIN TABLE / CARDS LIST */}
       {loading ? (
         <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '32px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-          Loading {subTab === 'creators' ? 'News Creators' : 'News Posts'}...
+          Loading {subTab === 'creators' ? 'News Creators' : subTab === 'locations' ? 'Locations' : 'News Posts'}...
+        </div>
+      ) : subTab === 'locations' ? (
+        /* ADMIN MANAGE LOCATIONS PANEL */
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <form
+            onSubmit={handleSaveLocation}
+            style={{
+              background: '#FFFFFF',
+              borderRadius: '14px',
+              border: '1px solid #E2E8F0',
+              padding: '14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 800, color: '#10152E' }}>
+                {editingLocation ? `Edit Location: ${editingLocation.name}` : 'Add New News Feed Location'}
+              </h3>
+              {editingLocation && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingLocation(null);
+                    setNewLocName('');
+                    setNewLocDistrict('Tiruvallur');
+                    setNewLocState('Tamil Nadu');
+                  }}
+                  style={{ border: 'none', background: '#F1F5F9', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, marginBottom: '3px' }}>Location Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newLocName}
+                  onChange={(e) => setNewLocName(e.target.value)}
+                  placeholder="e.g. Ambattur"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, marginBottom: '3px' }}>District *</label>
+                <input
+                  type="text"
+                  required
+                  value={newLocDistrict}
+                  onChange={(e) => setNewLocDistrict(e.target.value)}
+                  placeholder="Tiruvallur"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, marginBottom: '3px' }}>State *</label>
+                <input
+                  type="text"
+                  required
+                  value={newLocState}
+                  onChange={(e) => setNewLocState(e.target.value)}
+                  placeholder="Tamil Nadu"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, marginBottom: '3px' }}>Sort Order</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={newLocOrder}
+                  onChange={(e) => setNewLocOrder(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="submit"
+                disabled={locBusy}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  background: '#F4510B',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  borderRadius: '9px',
+                  padding: '8px 16px',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer'
+                }}
+              >
+                <Plus size={14} />
+                {locBusy ? 'Saving...' : editingLocation ? 'Save Location' : 'Add Location'}
+              </button>
+            </div>
+          </form>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {locations
+              .filter((loc) => {
+                if (!search.trim()) return true;
+                const q = search.trim().toLowerCase();
+                return `${loc.name} ${loc.district} ${loc.state}`.toLowerCase().includes(q);
+              })
+              .map((loc) => (
+                <div
+                  key={loc.id}
+                  style={{
+                    background: '#FFFFFF',
+                    borderRadius: '12px',
+                    border: '1px solid #E2E8F0',
+                    padding: '10px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '10px'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '10px',
+                        background: loc.isActive ? '#FFF7ED' : '#F1F5F9',
+                        color: loc.isActive ? '#F4510B' : '#64748B',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontWeight: 900,
+                        fontSize: '12px'
+                      }}
+                    >
+                      #{loc.displayOrder}
+                    </div>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '14px', fontWeight: 800, color: '#10152E' }}>{loc.name}</span>
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            background: loc.isActive ? '#DCFCE7' : '#F1F5F9',
+                            color: loc.isActive ? '#15803D' : '#64748B'
+                          }}
+                        >
+                          {loc.isActive ? 'ACTIVE' : 'HIDDEN'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748B' }}>
+                        {loc.district}, {loc.state}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      type="button"
+                      disabled={busyId === loc.id}
+                      onClick={() => handleToggleLocationActive(loc)}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #CBD5E1',
+                        background: loc.isActive ? '#FFFBEB' : '#ECFDF5',
+                        color: loc.isActive ? '#B45309' : '#15803D',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {loc.isActive ? 'Hide' : 'Activate'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingLocation(loc);
+                        setNewLocName(loc.name);
+                        setNewLocDistrict(loc.district);
+                        setNewLocState(loc.state);
+                        setNewLocOrder(String(loc.displayOrder));
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #CBD5E1',
+                        background: '#FFFFFF',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Edit3 size={12} /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === loc.id}
+                      onClick={() => handleDeleteLocation(loc)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #FECACA',
+                        background: '#FEF2F2',
+                        color: '#B91C1C',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Trash2 size={12} /> Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
         </div>
       ) : subTab === 'creators' ? (
         /* NEWS CREATORS DIRECTORY */

@@ -118,9 +118,15 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
   const [localLocations, setLocalLocations] = useState<string[]>([
     activeAreaName,
     'Ponneri',
-    'Thiruvallur',
-    'Chennai'
-  ]);
+    'Tiruvallur',
+    'Minjur',
+    'Gummidipoondi',
+    'Avadi',
+    'Redhills',
+    'Poonamallee',
+    'Chennai Central Hub',
+    'Anna Nagar'
+  ].filter((val, idx, arr) => arr.findIndex((v) => v.toLowerCase() === val.toLowerCase()) === idx));
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1618,10 +1624,9 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
                 style={{
                   display: 'flex',
                   alignItems: 'center',
+                  flexWrap: 'wrap',
                   gap: '8px',
-                  overflowX: 'auto',
-                  paddingBottom: '10px',
-                  scrollbarWidth: 'none'
+                  paddingBottom: '10px'
                 }}
               >
                 {localLocations.map((loc) => {
@@ -1632,7 +1637,7 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
                       type="button"
                       onClick={() => setSelectedLocalChip(loc)}
                       style={{
-                        padding: '7px 16px',
+                        padding: '6px 14px',
                         borderRadius: '999px',
                         fontSize: '12px',
                         fontWeight: 700,

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Compass, Radio, Check, MapPin, Search, X } from 'lucide-react';
 import type { LocationCoordinates } from '../../types';
 import { PRESET_LOCATIONS } from '../../services/geoService';
+import { newsFeedService } from '../../services/newsFeedService';
 
 interface LocationPickerModalProps {
   isOpen: boolean;
@@ -17,10 +18,43 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   onSelectLocation
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [dynamicLocations, setDynamicLocations] = useState<LocationCoordinates[]>(PRESET_LOCATIONS);
 
   useEffect(() => {
     if (isOpen) {
       setSearchQuery('');
+      newsFeedService
+        .getPublicLocations()
+        .then((dbLocs) => {
+          if (!Array.isArray(dbLocs) || dbLocs.length === 0) return;
+          const merged: LocationCoordinates[] = [...PRESET_LOCATIONS];
+          for (const d of dbLocs) {
+            const exists = merged.some((m) => {
+              const mn = (m.neighborhood || m.placeName || '').toLowerCase();
+              const dn = d.name.toLowerCase();
+              return (
+                mn === dn ||
+                (dn === 'tiruvallur' && (mn.includes('tiruvallur') || mn.includes('thiruvallur'))) ||
+                (dn === 'chennai central hub' && mn.includes('chennai central'))
+              );
+            });
+            if (!exists) {
+              merged.push({
+                placeName: `${d.name}, ${d.district}`,
+                neighborhood: d.name,
+                district: d.district,
+                taluk: d.name,
+                area: d.name,
+                locationId: d.slug,
+                lat: 13.0827,
+                lng: 80.2707,
+                radiusMeters: 4000
+              });
+            }
+          }
+          setDynamicLocations(merged);
+        })
+        .catch(() => {});
     }
   }, [isOpen]);
 
@@ -28,12 +62,12 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const filteredLocations = trimmedQuery
-    ? PRESET_LOCATIONS.filter((loc) =>
+    ? dynamicLocations.filter((loc) =>
         `${loc.neighborhood || ''} ${loc.placeName || ''} ${loc.district || ''} ${loc.taluk || ''} ${loc.area || ''}`
           .toLowerCase()
           .includes(trimmedQuery)
       )
-    : PRESET_LOCATIONS;
+    : dynamicLocations;
 
   return (
     <div className="bottom-sheet-backdrop" onClick={onClose} style={{ zIndex: 110 }}>

@@ -96,6 +96,17 @@ export interface NewsCreatorStats {
   totalViews: number;
 }
 
+export interface NewsLocationItem {
+  id: string;
+  name: string;
+  slug: string;
+  district: string;
+  state: string;
+  isActive: boolean;
+  displayOrder: number;
+  createdAt?: string;
+}
+
 export interface NewsHomeResponse {
   success: boolean;
   breakingNews: PublicNewsPost[];
@@ -103,6 +114,7 @@ export interface NewsHomeResponse {
   latestNews: PublicNewsPost[];
   localUpdates: PublicNewsPost[];
   localLocations: string[];
+  locationItems?: NewsLocationItem[];
   categories: string[];
   pagination: {
     page: number;

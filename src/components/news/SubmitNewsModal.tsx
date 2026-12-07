@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Image as ImageIcon,
@@ -13,7 +13,7 @@ import {
   Star
 } from 'lucide-react';
 import type { LocationCoordinates } from '../../types';
-import type { ManagedNewsPost } from '../../types/newsFeed';
+import type { ManagedNewsPost, NewsLocationItem } from '../../types/newsFeed';
 import { NEWS_POST_CATEGORIES } from '../../types/newsFeed';
 import { apiClient } from '../../services/apiClient';
 import { newsFeedService } from '../../services/newsFeedService';
@@ -62,6 +62,16 @@ export const SubmitNewsModal: React.FC<SubmitNewsModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [hubLocations, setHubLocations] = useState<NewsLocationItem[]>([]);
+
+  useEffect(() => {
+    newsFeedService
+      .getPublicLocations()
+      .then((locs) => {
+        if (Array.isArray(locs)) setHubLocations(locs);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -458,6 +468,42 @@ export const SubmitNewsModal: React.FC<SubmitNewsModalProps> = ({
           </div>
 
           {/* Location, District, State */}
+          {hubLocations.length > 0 && (
+            <div>
+              <span style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4B5563', marginBottom: '5px' }}>
+                Quick Select News Hub Location:
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                {hubLocations.map((hub) => {
+                  const selected = location.trim().toLowerCase() === hub.name.trim().toLowerCase();
+                  return (
+                    <button
+                      key={hub.id}
+                      type="button"
+                      onClick={() => {
+                        setLocation(hub.name);
+                        setDistrict(hub.district);
+                        setStateName(hub.state);
+                      }}
+                      style={{
+                        padding: '4px 9px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        border: selected ? '1px solid #F4510B' : '1px solid #D1D5DB',
+                        background: selected ? '#F4510B' : '#F5F5F7',
+                        color: selected ? '#FFFFFF' : '#10152E'
+                      }}
+                    >
+                      {hub.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#10152E', marginBottom: '4px' }}>

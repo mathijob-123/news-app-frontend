@@ -6,6 +6,7 @@ import type {
   NewsCreatorProfile,
   NewsCreatorStats,
   NewsHomeResponse,
+  NewsLocationItem,
   PublicNewsPost
 } from '../types/newsFeed';
 
@@ -473,5 +474,75 @@ export const newsFeedService = {
       { headers: { Authorization: `Bearer ${token}` } }
     );
     return data.logs;
+  },
+
+  // ---------------- LOCATIONS MANAGEMENT ----------------
+  async getPublicLocations(): Promise<NewsLocationItem[]> {
+    const data = await jsonRequest<{ success: boolean; locations: NewsLocationItem[] }>(
+      `${API_BASE}/news/locations`
+    );
+    return data.locations || [];
+  },
+
+  async adminGetLocations(): Promise<NewsLocationItem[]> {
+    const token = getUserAuthToken();
+    if (!token) throw new Error('Admin login required');
+    const data = await jsonRequest<{ success: boolean; locations: NewsLocationItem[] }>(
+      `${API_BASE}/news/admin/locations`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    return data.locations || [];
+  },
+
+  async adminCreateLocation(payload: {
+    name: string;
+    district: string;
+    state: string;
+    displayOrder?: number;
+    isActive?: boolean;
+  }): Promise<NewsLocationItem> {
+    const token = getUserAuthToken();
+    if (!token) throw new Error('Admin login required');
+    const data = await jsonRequest<{ success: boolean; location: NewsLocationItem }>(
+      `${API_BASE}/news/admin/locations`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      }
+    );
+    return data.location;
+  },
+
+  async adminUpdateLocation(
+    id: string,
+    updates: Partial<NewsLocationItem>
+  ): Promise<NewsLocationItem> {
+    const token = getUserAuthToken();
+    if (!token) throw new Error('Admin login required');
+    const data = await jsonRequest<{ success: boolean; location: NewsLocationItem }>(
+      `${API_BASE}/news/admin/locations/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(updates)
+      }
+    );
+    return data.location;
+  },
+
+  async adminDeleteLocation(id: string): Promise<void> {
+    const token = getUserAuthToken();
+    if (!token) throw new Error('Admin login required');
+    await jsonRequest(`${API_BASE}/news/admin/locations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
+    });
   }
 };
