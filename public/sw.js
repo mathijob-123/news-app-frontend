@@ -1,4 +1,6 @@
-const CACHE_NAME = 'spotlight360-v3';
+const CACHE_NAME = 'spotlight360-v4';
+const IS_CAPACITOR_LOCALHOST =
+  self.location.hostname === 'localhost' && !self.location.port;
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -8,6 +10,10 @@ const STATIC_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
+  if (IS_CAPACITOR_LOCALHOST) {
+    self.skipWaiting();
+    return;
+  }
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(STATIC_ASSETS);
@@ -17,6 +23,15 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  if (IS_CAPACITOR_LOCALHOST) {
+    event.waitUntil(
+      caches.keys()
+        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .then(() => self.registration.unregister())
+    );
+    self.clients.claim();
+    return;
+  }
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
@@ -28,6 +43,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (IS_CAPACITOR_LOCALHOST) {
+    return;
+  }
   if (event.request.method !== 'GET') {
     return;
   }

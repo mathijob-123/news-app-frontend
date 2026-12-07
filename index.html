@@ -45,21 +45,26 @@
     <script>
       if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
         const isCapacitorNative = Boolean(
-          window.Capacitor &&
+          (window.Capacitor &&
             typeof window.Capacitor.isNativePlatform === 'function' &&
-            window.Capacitor.isNativePlatform()
+            window.Capacitor.isNativePlatform()) ||
+            window.location.protocol === 'capacitor:' ||
+            (window.location.hostname === 'localhost' && !window.location.port)
         );
-        window.addEventListener('load', () => {
-          if (isCapacitorNative) {
-            navigator.serviceWorker.getRegistrations().then(regs => {
-              regs.forEach(reg => reg.unregister());
-            }).catch(() => {});
-          } else {
+        if (isCapacitorNative) {
+          navigator.serviceWorker.getRegistrations().then(regs => {
+            regs.forEach(reg => reg.unregister());
+          }).catch(() => {});
+          if ('caches' in window) {
+            caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
+          }
+        } else {
+          window.addEventListener('load', () => {
             navigator.serviceWorker.register('/sw.js').catch(err => {
               console.log('SW registration note:', err);
             });
-          }
-        });
+          });
+        }
       }
     </script>
   </body>

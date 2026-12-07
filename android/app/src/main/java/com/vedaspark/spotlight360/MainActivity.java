@@ -1,5 +1,7 @@
 package com.vedaspark.spotlight360;
 
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -7,6 +9,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -114,16 +117,32 @@ public class MainActivity extends BridgeActivity {
     private void configureWebViewMediaSettings() {
         try {
             if (this.bridge != null && this.bridge.getWebView() != null) {
-                View webView = this.bridge.getWebView();
+                WebView webView = this.bridge.getWebView();
                 webView.setFitsSystemWindows(false);
-                WebSettings settings = this.bridge.getWebView().getSettings();
+                WebSettings settings = webView.getSettings();
                 settings.setMediaPlaybackRequiresUserGesture(false);
                 settings.setDomStorageEnabled(true);
                 settings.setDatabaseEnabled(true);
                 settings.setAllowFileAccess(true);
+                settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
                 settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     settings.setForceDark(WebSettings.FORCE_DARK_OFF);
+                }
+
+                // Clear WebView HTTP/disk cache whenever the installed APK versionCode changes (preserves user login in DOMStorage)
+                try {
+                    PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+                    long currentVersionCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ? pInfo.getLongVersionCode()
+                        : (long) pInfo.versionCode;
+                    SharedPreferences prefs = getSharedPreferences("spotlight_app_meta", MODE_PRIVATE);
+                    long lastVersionCode = prefs.getLong("last_version_code", -1L);
+                    if (lastVersionCode != currentVersionCode) {
+                        webView.clearCache(true);
+                        prefs.edit().putLong("last_version_code", currentVersionCode).apply();
+                    }
+                } catch (Exception ignored) {
                 }
             }
         } catch (Exception e) {
