@@ -11,6 +11,8 @@ import { NewsCard } from './components/feed/NewsCard';
 import { NewsFeedPortal } from './components/feed/NewsFeedPortal';
 import { SubmitNewsModal } from './components/news/SubmitNewsModal';
 import { NewsCreatorAuthAndDashboard } from './components/news/NewsCreatorAuthAndDashboard';
+import { NewsSavedSearchModal } from './components/news/NewsSavedSearchModal';
+import { getBookmarkedNewsIds } from './services/newsFeedService';
 import { SpotsPlayer } from './components/spots/SpotsPlayer';
 import { SearchScreen } from './components/search/SearchScreen';
 import { MonetizationScreen } from './components/monetization/MonetizationScreen';
@@ -206,6 +208,8 @@ export const AppContent: React.FC = () => {
   const [showAddChoiceSheet, setShowAddChoiceSheet] = useState(false);
   const [showSubmitNewsModal, setShowSubmitNewsModal] = useState(false);
   const [showCreatorPortalModal, setShowCreatorPortalModal] = useState(false);
+  const [newsToolsModalMode, setNewsToolsModalMode] = useState<'saved' | 'search' | null>(null);
+  const [newsBookmarkCount, setNewsBookmarkCount] = useState<number>(() => getBookmarkedNewsIds().length);
   const [feedSearchTrigger, setFeedSearchTrigger] = useState(0);
   const [newsRefreshSignal, setNewsRefreshSignal] = useState(0);
   const [showSearchModal, setShowSearchModal] = useState(false);
@@ -226,6 +230,9 @@ export const AppContent: React.FC = () => {
   // Real-time synchronization of wallet balance when entering Creator Points or Profile
   useEffect(() => {
     if (activeView === 'monetization' || activeView === 'profile') {
+      if (activeView === 'profile') {
+        setNewsBookmarkCount(getBookmarkedNewsIds().length);
+      }
       const targetUserId = authUser?.id || user?.id;
       if (targetUserId) {
         apiClient.getWallet(targetUserId).then((res) => {
@@ -312,6 +319,7 @@ export const AppContent: React.FC = () => {
     showAddChoiceSheet ||
     showSubmitNewsModal ||
     showCreatorPortalModal ||
+    newsToolsModalMode !== null ||
     showPostAdModal ||
     showPostJobModal ||
     showPostPropertyModal ||
@@ -1422,6 +1430,18 @@ export const AppContent: React.FC = () => {
         />
       )}
 
+      {/* 6E. Profile Saved News & Search/Filter Modal */}
+      {newsToolsModalMode && (
+        <NewsSavedSearchModal
+          initialMode={newsToolsModalMode}
+          onClose={() => {
+            setNewsToolsModalMode(null);
+            setNewsBookmarkCount(getBookmarkedNewsIds().length);
+          }}
+          onBookmarksChanged={(ids) => setNewsBookmarkCount(ids.length)}
+        />
+      )}
+
       {/* 7. Global Comments Drawer */}
       {commentsDrawerPost && (
         <CommentsDrawer
@@ -1682,6 +1702,11 @@ export const AppContent: React.FC = () => {
                   }}
                   onUpdateUser={handleUpdateUser}
                   onOpenAdmin={() => navigateTo('/admin')}
+                  onOpenSubmitNews={() => setShowSubmitNewsModal(true)}
+                  onOpenCreatorPortal={() => setShowCreatorPortalModal(true)}
+                  onOpenSavedNews={() => setNewsToolsModalMode('saved')}
+                  onOpenNewsSearch={() => setNewsToolsModalMode('search')}
+                  newsBookmarkCount={newsBookmarkCount}
                   onToggleMenu={() => {
                     setPreviousView('profile');
                     setPreviousTab('profile');

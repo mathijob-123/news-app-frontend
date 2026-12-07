@@ -35,7 +35,9 @@ import {
   Pause,
   Play,
   Check,
-  ExternalLink
+  ExternalLink,
+  BadgeCheck,
+  SlidersHorizontal
 } from 'lucide-react';
 import type { User, VideoPost } from '../../types';
 import type { MarketplaceProduct, MarketplaceJob, MarketplaceProperty } from '../../types/marketplace';
@@ -64,6 +66,11 @@ interface ProfileScreenProps {
   onOpenPostAd?: () => void;
   onOpenProduct?: (product: MarketplaceProduct) => void;
   onNavigateToMarketplace?: () => void;
+  onOpenSubmitNews?: () => void;
+  onOpenCreatorPortal?: () => void;
+  onOpenSavedNews?: () => void;
+  onOpenNewsSearch?: () => void;
+  newsBookmarkCount?: number;
 }
 
 type ProfileTab = 'posts' | 'spots' | 'marketplace' | 'saved' | 'liked';
@@ -78,7 +85,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onToggleMenu,
   onOpenPostAd,
   onOpenProduct,
-  onNavigateToMarketplace
+  onNavigateToMarketplace,
+  onOpenSubmitNews,
+  onOpenCreatorPortal,
+  onOpenSavedNews,
+  onOpenNewsSearch,
+  newsBookmarkCount = 0
 }) => {
   const { logout, updateUser: authUpdateUser, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<ProfileTab>('posts');
@@ -470,6 +482,119 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <div style={{ fontSize: '10px', color: 'var(--text-tertiary)' }}>Reports</div>
           </div>
         </div>
+
+        {/* News Portal & Creator Tools (Moved from Feed to User Profile) */}
+        {(onOpenSubmitNews || onOpenCreatorPortal || onOpenSavedNews || onOpenNewsSearch) && (
+          <div
+            style={{
+              marginTop: '12px',
+              background: '#ffffff',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '12px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '10px' }}>
+              <Newspaper size={15} color="#F4510B" />
+              <span style={{ fontSize: '12px', fontWeight: 800, color: '#10152E' }}>
+                News & Creator Tools
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {onOpenSubmitNews && (
+                <button
+                  type="button"
+                  onClick={onOpenSubmitNews}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '7px 12px',
+                    borderRadius: '9px',
+                    background: '#FFF1E8',
+                    color: '#F4510B',
+                    border: '1px solid #FED7AA',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Plus size={14} />
+                  <span>Post News</span>
+                </button>
+              )}
+
+              {onOpenCreatorPortal && (
+                <button
+                  type="button"
+                  onClick={onOpenCreatorPortal}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '7px 12px',
+                    borderRadius: '9px',
+                    background: '#10152E',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <BadgeCheck size={14} color="#F4510B" />
+                  <span>News Creator</span>
+                </button>
+              )}
+
+              {onOpenSavedNews && (
+                <button
+                  type="button"
+                  onClick={onOpenSavedNews}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '7px 11px',
+                    borderRadius: '9px',
+                    background: '#F4510B',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Bookmark size={13} />
+                  <span>Saved ({newsBookmarkCount})</span>
+                </button>
+              )}
+
+              {onOpenNewsSearch && (
+                <button
+                  type="button"
+                  onClick={onOpenNewsSearch}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '7px 11px',
+                    borderRadius: '9px',
+                    background: '#F5F5F7',
+                    color: '#10152E',
+                    border: '1px solid #E5E7EB',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <SlidersHorizontal size={13} />
+                  <span>Search & Filter</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Creator Hub Quick Banner */}
         <div
