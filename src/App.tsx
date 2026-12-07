@@ -8,6 +8,9 @@ import { Header } from './components/layout/Header';
 import { BreakingBanner } from './components/feed/BreakingBanner';
 import { CategoryFilter } from './components/feed/CategoryFilter';
 import { NewsCard } from './components/feed/NewsCard';
+import { NewsFeedPortal } from './components/feed/NewsFeedPortal';
+import { SubmitNewsModal } from './components/news/SubmitNewsModal';
+import { NewsCreatorAuthAndDashboard } from './components/news/NewsCreatorAuthAndDashboard';
 import { SpotsPlayer } from './components/spots/SpotsPlayer';
 import { SearchScreen } from './components/search/SearchScreen';
 import { MonetizationScreen } from './components/monetization/MonetizationScreen';
@@ -200,6 +203,11 @@ export const AppContent: React.FC = () => {
 
   // Modals & Navigation
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showAddChoiceSheet, setShowAddChoiceSheet] = useState(false);
+  const [showSubmitNewsModal, setShowSubmitNewsModal] = useState(false);
+  const [showCreatorPortalModal, setShowCreatorPortalModal] = useState(false);
+  const [feedSearchTrigger, setFeedSearchTrigger] = useState(0);
+  const [newsRefreshSignal, setNewsRefreshSignal] = useState(0);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [commentsDrawerPost, setCommentsDrawerPost] = useState<VideoPost | null>(null);
@@ -301,6 +309,9 @@ export const AppContent: React.FC = () => {
 
   const isAnyModalOpen = Boolean(
     showCreateModal ||
+    showAddChoiceSheet ||
+    showSubmitNewsModal ||
+    showCreatorPortalModal ||
     showPostAdModal ||
     showPostJobModal ||
     showPostPropertyModal ||
@@ -1264,6 +1275,153 @@ export const AppContent: React.FC = () => {
         />
       )}
 
+      {/* 6B. Add (+) Menu Action Sheet (Reels/Videos vs Post Local News vs Creator Portal) */}
+      {showAddChoiceSheet && (
+        <div
+          onClick={() => setShowAddChoiceSheet(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 85,
+            background: 'rgba(16, 21, 46, 0.65)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'flex-end',
+            padding: '12px'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '460px',
+              background: '#FFFFFF',
+              borderRadius: '20px',
+              padding: '16px',
+              boxShadow: '0 -10px 36px rgba(16, 21, 46, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+              <span style={{ fontSize: '15px', fontWeight: 800, color: '#10152E' }}>
+                Create on Spotlight360
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAddChoiceSheet(false)}
+                style={{ border: 'none', background: '#F5F5F7', borderRadius: '999px', padding: '5px 10px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddChoiceSheet(false);
+                setShowSubmitNewsModal(true);
+              }}
+              style={{
+                width: '100%',
+                textAlign: 'left',
+                padding: '12px 14px',
+                borderRadius: '14px',
+                border: '1px solid #FED7AA',
+                background: '#FFF7ED',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px'
+              }}
+            >
+              <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: '#F4510B', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <Newspaper size={20} />
+              </div>
+              <div>
+                <div style={{ fontSize: '14px', fontWeight: 800, color: '#10152E' }}>Post Local News</div>
+                <div style={{ fontSize: '11px', color: '#7C2D12' }}>Submit Tamil / English news for Admin review & publishing</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddChoiceSheet(false);
+                setShowCreateModal(true);
+              }}
+              style={{
+                width: '100%',
+                textAlign: 'left',
+                padding: '12px 14px',
+                borderRadius: '14px',
+                border: '1px solid #E5E7EB',
+                background: '#F5F5F7',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px'
+              }}
+            >
+              <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: '#10152E', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <Plus size={20} />
+              </div>
+              <div>
+                <div style={{ fontSize: '14px', fontWeight: 800, color: '#10152E' }}>Upload Reel, Video or Photo</div>
+                <div style={{ fontSize: '11px', color: '#4B5563' }}>Share vertical video reels & community stories</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddChoiceSheet(false);
+                setShowCreatorPortalModal(true);
+              }}
+              style={{
+                width: '100%',
+                textAlign: 'left',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                border: '1px solid #E5E7EB',
+                background: '#FFFFFF',
+                cursor: 'pointer',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#10152E'
+              }}
+            >
+              News Creator Registration & Dashboard →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 6C. Dedicated User / Creator News Submission Modal */}
+      {showSubmitNewsModal && (
+        <SubmitNewsModal
+          activeLocation={activeLocation}
+          mode="user"
+          onClose={() => setShowSubmitNewsModal(false)}
+          onOpenCreatorPortal={() => setShowCreatorPortalModal(true)}
+          onSuccess={() => {
+            setShowSubmitNewsModal(false);
+            setNewsRefreshSignal((n) => n + 1);
+          }}
+        />
+      )}
+
+      {/* 6D. Separate News Creator Registration & Dashboard Portal */}
+      {showCreatorPortalModal && (
+        <NewsCreatorAuthAndDashboard
+          activeLocation={activeLocation}
+          onClose={() => setShowCreatorPortalModal(false)}
+          onNewsSubmitted={() => setNewsRefreshSignal((n) => n + 1)}
+        />
+      )}
+
       {/* 7. Global Comments Drawer */}
       {commentsDrawerPost && (
         <CommentsDrawer
@@ -1356,7 +1514,13 @@ export const AppContent: React.FC = () => {
           <Header
             activeLocation={activeLocation}
             onSelectLocation={handleSelectLocation}
-            onOpenSearch={() => setShowSearchModal(true)}
+            onOpenSearch={() => {
+              if (activeView === 'feed') {
+                setFeedSearchTrigger((c) => c + 1);
+              } else {
+                setShowSearchModal(true);
+              }
+            }}
             onOpenAdmin={() => navigateTo('/admin')}
             onOpenNotifications={() => setShowNotificationModal(true)}
             onOpenProfile={() => {
@@ -1433,159 +1597,31 @@ export const AppContent: React.FC = () => {
 
           {/* NEWS FEED */}
           {activeView === 'feed' && (
-            <div style={{ padding: '0 0 16px', width: '100%', maxWidth: '100%', overflowX: 'hidden' }}>
-              <BreakingBanner
-                breakingPost={breakingPost}
-                onOpenPost={handleOpenPostInSpots}
-              />
-
-              <CategoryFilter
-                selectedCategory={categoryFilter}
-                onSelectCategory={setCategoryFilter}
-              />
-
-              <div style={{ padding: '8px 0' }}>
-                {feedPosts.length === 0 ? (
-                  <div
-                    style={{
-                      background: '#ffffff',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '16px',
-                      padding: '36px 20px',
-                      textAlign: 'center',
-                      boxShadow: 'var(--shadow-sm)',
-                      margin: '10px 0'
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '64px',
-                        height: '64px',
-                        borderRadius: '20px',
-                        background: '#fff7ed',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        margin: '0 auto 16px',
-                        color: 'var(--brand-primary)',
-                        border: '1px solid #ffedd5'
-                      }}
-                    >
-                      <Newspaper size={32} />
-                    </div>
-
-                    <h3
-                      style={{
-                        fontSize: '16px',
-                        fontWeight: 800,
-                        color: 'var(--text-primary)',
-                        marginBottom: '6px'
-                      }}
-                    >
-                      No Reports Found
-                    </h3>
-
-                    <p
-                      style={{
-                        fontSize: '12px',
-                        color: 'var(--text-secondary)',
-                        lineHeight: 1.5,
-                        maxWidth: '340px',
-                        margin: '0 auto 20px'
-                      }}
-                    >
-                      {categoryFilter !== 'all'
-                        ? `No stories found under "${categoryFilter}" for ${activeLocation.neighborhood || activeLocation.placeName}.`
-                        : `No reports published in ${activeLocation.neighborhood || activeLocation.placeName} yet. Spotlight strictly isolates content to your active hub.`}
-                    </p>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxWidth: '280px', margin: '0 auto' }}>
-                      <button
-                        onClick={() => setShowCreateModal(true)}
-                        className="btn-primary"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          padding: '11px 16px',
-                          borderRadius: '10px',
-                          fontSize: '13px',
-                          fontWeight: 700
-                        }}
-                      >
-                        <Plus size={16} />
-                        <span>Post First Report in {activeLocation.neighborhood || 'This Hub'}</span>
-                      </button>
-
-                      <button
-                        onClick={() => setShowLocationModal(true)}
-                        style={{
-                          padding: '9px 14px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--border-subtle)',
-                          background: '#f8fafc',
-                          color: 'var(--text-secondary)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Switch Local Hub
-                      </button>
-
-                      {categoryFilter !== 'all' && (
-                        <button
-                          onClick={() => setCategoryFilter('all')}
-                          style={{
-                            padding: '9px 14px',
-                            borderRadius: '10px',
-                            background: '#f8fafc',
-                            border: '1px solid var(--border-subtle)',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            color: 'var(--text-secondary)'
-                          }}
-                        >
-                          View All Categories
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  feedItems.map((item, idx) => {
-                    if (item.type === 'ad') {
-                      return (
-                        <FeedAdCard
-                          key={`ad_${item.data.id}_${idx}`}
-                          ad={item.data}
-                          onAdClick={(ad) => {
-                            trackStoredAdClick(ad.id);
-                            apiClient.trackAdClick(ad.id);
-                          }}
-                          onAdImpression={(ad) => {
-                            trackStoredAdImpression(ad.id);
-                            apiClient.trackAdImpression(ad.id);
-                          }}
-                        />
-                      );
-                    }
-                    return (
-                      <NewsCard
-                        key={item.data.id}
-                        post={item.data}
-                        onLike={handleLike}
-                        onSave={handleSave}
-                        onOpenComments={(p) => setCommentsDrawerPost(p)}
-                        onOpenSpots={handleOpenPostInSpots}
-                        onShare={handleShare}
-                        onReportCopyright={(p) => setReportCopyrightPost(p)}
-                      />
-                    );
-                  })
-                )}
-              </div>
-            </div>
+            <NewsFeedPortal
+              activeLocation={activeLocation}
+              legacyFeedPosts={feedPosts}
+              feedAds={eligibleAds}
+              externalSearchOpen={feedSearchTrigger > 0}
+              onCloseExternalSearch={() => setFeedSearchTrigger(0)}
+              onOpenSubmitNews={() => setShowSubmitNewsModal(true)}
+              onOpenCreatorPortal={() => setShowCreatorPortalModal(true)}
+              onOpenAdvertise={() => setShowPostAdModal(true)}
+              onOpenPostInSpots={handleOpenPostInSpots}
+              onLikeLegacyPost={handleLike}
+              onSaveLegacyPost={handleSave}
+              onOpenCommentsLegacy={(p) => setCommentsDrawerPost(p)}
+              onShareLegacyPost={handleShare}
+              onReportCopyrightLegacy={(p) => setReportCopyrightPost(p)}
+              onAdClick={(ad) => {
+                trackStoredAdClick(ad.id);
+                apiClient.trackAdClick(ad.id);
+              }}
+              onAdImpression={(ad) => {
+                trackStoredAdImpression(ad.id);
+                apiClient.trackAdImpression(ad.id);
+              }}
+              refreshSignal={newsRefreshSignal}
+            />
           )}
 
           {/* CREATOR MONETIZATION */}
@@ -2070,7 +2106,13 @@ export const AppContent: React.FC = () => {
             setSelectedProduct(null);
             setSelectedProperty(null);
           }}
-          onOpenMainCreate={() => setShowCreateModal(true)}
+          onOpenMainCreate={() => {
+            if (activeView === 'feed') {
+              setShowAddChoiceSheet(true);
+            } else {
+              setShowCreateModal(true);
+            }
+          }}
           olxTab={olxTab}
           onChangeOlxTab={(tab) => {
             setOlxTab(tab);

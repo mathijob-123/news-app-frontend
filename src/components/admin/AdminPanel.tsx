@@ -77,6 +77,7 @@ import { LocalPlusMarketplaceManager } from './marketplace/LocalPlusMarketplaceM
 import { MarketplaceAnalyticsView } from './marketplace/MarketplaceAnalyticsView';
 import { UserManagementView } from './UserManagementView';
 import { CreatorRewardsManager } from './CreatorRewardsManager';
+import { AdminNewsManagement } from './news/AdminNewsManagement';
 import { marketplaceAdminService, MarketplaceStats } from '../../services/marketplaceAdminService';
 
 interface AdminPanelProps {
@@ -87,7 +88,7 @@ interface AdminPanelProps {
   adminUser?: { id: string; name: string; role: string };
 }
 
-type AdminTab = 'requests' | 'users' | 'payouts' | 'creator_rewards' | 'advertisements' | 'analytics' | 'settings' | 'copyright' | 'spotlight360' | 'localplus_marketplace';
+type AdminTab = 'requests' | 'news_management' | 'users' | 'payouts' | 'creator_rewards' | 'advertisements' | 'analytics' | 'settings' | 'copyright' | 'spotlight360' | 'localplus_marketplace';
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   posts,
@@ -178,7 +179,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (role === 'super_admin') return true;
     if (role === 'ad_manager') return tab === 'advertisements' || tab === 'spotlight360' || tab === 'analytics';
     if (role === 'editor' || role === 'moderator') {
-      return tab === 'requests' || tab === 'users' || tab === 'spotlight360' || tab === 'analytics' || tab === 'copyright' || tab === 'localplus_marketplace';
+      return tab === 'requests' || tab === 'news_management' || tab === 'users' || tab === 'spotlight360' || tab === 'analytics' || tab === 'copyright' || tab === 'localplus_marketplace';
     }
     return true;
   };
@@ -1000,6 +1001,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   {stats.pendingReviewCount}
                 </span>
               )}
+            </button>
+          )}
+
+          {/* TAB: News Management Portal */}
+          {isTabAllowed('news_management', simulatedRole) && (
+            <button
+              onClick={() => setActiveTab('news_management')}
+              className="admin-tab-button"
+              style={{
+                color: activeTab === 'news_management' ? 'var(--brand-primary)' : '#334155',
+                borderBottom: activeTab === 'news_management' ? '2.5px solid var(--brand-primary)' : '2.5px solid transparent'
+              }}
+            >
+              <Globe size={16} />
+              <span>News Management</span>
+              <span
+                style={{
+                  fontSize: '9px',
+                  fontWeight: 900,
+                  background: '#F4510B',
+                  color: '#ffffff',
+                  padding: '1px 6px',
+                  borderRadius: '10px',
+                  letterSpacing: '0.4px'
+                }}
+              >
+                FEED
+              </span>
             </button>
           )}
 
@@ -2853,6 +2882,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             currentSimulatedRole={simulatedRole}
             onRefreshParentData={onRefreshData}
           />
+        )}
+
+        {/* ============================================================ */}
+        {/* TAB: NEWS PORTAL & CREATOR MODERATION                        */}
+        {/* ============================================================ */}
+        {activeTab === 'news_management' && (
+          <AdminNewsManagement onRefreshParentData={onRefreshData} />
         )}
 
         {/* ============================================================ */}
