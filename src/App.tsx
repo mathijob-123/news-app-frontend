@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { BottomNav, MainBottomNav } from './components/layout/BottomNav';
 import { OlxBottomNav, OlxTabType } from './components/layout/OlxBottomNav';
 import { JobsBottomNav, JobsTabType } from './components/layout/JobsBottomNav';
@@ -183,6 +183,7 @@ export const AppContent: React.FC = () => {
   const initialNav = useMemo(() => getInitialNav(), []);
   const [activeTab, setActiveTab] = useState<TabType>(initialNav.tab);
   const [selectedSpotPostId, setSelectedSpotPostId] = useState<string | undefined>(initialNav.deepPostId);
+  const deepLinkedPostRef = useRef<VideoPost | null>(null);
   const [deepLinkNewsId, setDeepLinkNewsId] = useState<string | undefined>(initialNav.deepNewsId);
   const [deepLinkJobId, setDeepLinkJobId] = useState<string | undefined>(initialNav.deepJobId);
   const [deepLinkProfile, setDeepLinkProfile] = useState<PublicProfileSummary | null>(null);
@@ -657,8 +658,13 @@ export const AppContent: React.FC = () => {
         }
         if (isMounted) setInitialFeedReady(true);
         if (isMounted && Array.isArray(allServerPosts) && allServerPosts.length > 0) {
-          setPosts(allServerPosts);
-          savePosts(allServerPosts);
+          const deepPost = deepLinkedPostRef.current;
+          const mergedServerPosts =
+            deepPost && !allServerPosts.some((p) => p.id === deepPost.id)
+              ? [deepPost, ...allServerPosts]
+              : allServerPosts;
+          setPosts(mergedServerPosts);
+          savePosts(mergedServerPosts);
           markServerPostsSynced();
         }
       } catch (err) {
@@ -800,21 +806,30 @@ export const AppContent: React.FC = () => {
 
       apiClient.getPostById(deepPostId).then((targetPost) => {
         if (targetPost) {
+          deepLinkedPostRef.current = targetPost;
           if (targetPost.location) {
             setActiveLocation(targetPost.location);
             saveActiveLocation(targetPost.location);
           }
           setPosts((prev) => {
-            if (prev.some((p) => p.id === targetPost.id)) {
-              return prev;
-            }
-            const updated = [targetPost, ...prev];
+            const updated = [targetPost, ...prev.filter((p) => p.id !== targetPost.id)];
             savePosts(updated);
             return updated;
+          });
+        } else {
+          setSelectedSpotPostId((prev) => {
+            if (prev !== deepPostId) return prev;
+            const existsLocally = getStoredPosts().some((p) => p.id === deepPostId);
+            return existsLocally ? prev : undefined;
           });
         }
       }).catch((err) => {
         console.warn('[Deep Link] Failed to fetch shared post:', err);
+        setSelectedSpotPostId((prev) => {
+          if (prev !== deepPostId) return prev;
+          const existsLocally = getStoredPosts().some((p) => p.id === deepPostId);
+          return existsLocally ? prev : undefined;
+        });
       });
     }
   }, []);
@@ -1028,18 +1043,19 @@ export const AppContent: React.FC = () => {
       userId: effectiveUserId,
       watchedSet: watchedPostIds
     });
-    // If a specific video is opened via deep-link or share, ensure it is available in the feed
+    // If a specific video is opened via deep-link or share, ALWAYS pin it at index 0
+    // so another reel never plays ahead of it when opening the link.
     if (selectedSpotPostId) {
-      const exists = feed.some((p) => p.id === selectedSpotPostId);
-      if (!exists) {
-        const target = publicPostsWithDistance.find((p) => p.id === selectedSpotPostId);
-        if (target) {
-          return [target, ...feed];
-        }
+      const target =
+        feed.find((p) => p.id === selectedSpotPostId) ||
+        postsWithDistance.find((p) => p.id === selectedSpotPostId) ||
+        (deepLinkedPostRef.current?.id === selectedSpotPostId ? deepLinkedPostRef.current : undefined);
+      if (target) {
+        return [target, ...feed.filter((p) => p.id !== selectedSpotPostId)];
       }
     }
     return feed;
-  }, [publicPostsWithDistance, activeLocation, effectiveUserId, feedSessionKey, selectedSpotPostId]);
+  }, [publicPostsWithDistance, postsWithDistance, activeLocation, effectiveUserId, feedSessionKey, selectedSpotPostId]);
 
   // Urgent breaking post for active location (public approved)
   const breakingPost = useMemo(() => {

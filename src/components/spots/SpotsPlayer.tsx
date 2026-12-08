@@ -1142,8 +1142,9 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
   isRefreshing,
   onBack
 }) => {
-  // Restore saved reel index or start at index 0 (never random)
+  // Restore saved reel index or start at index 0 (never restore stale index on deep-link)
   const [activeIndex, setActiveIndex] = useState(() => {
+    if (initialPostId) return 0;
     try {
       const saved = sessionStorage.getItem('spotlight_last_reel_index_v1');
       if (saved !== null) {
@@ -1175,6 +1176,9 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
       return false;
     });
   }, [posts]);
+  const videoReelsRef = useRef<VideoPost[]>(videoReels);
+  videoReelsRef.current = videoReels;
+  const hasInitialPost = !initialPostId || videoReels.some((p) => p.id === initialPostId);
 
   // Clamp activeIndex if videoReels list shrinks or reloads from server
   useEffect(() => {
@@ -1190,10 +1194,11 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
   // Persist current active index and reset next-reel preload gate until the new active reel plays
   useEffect(() => {
     setActiveVideoReady(false);
+    if (!hasInitialPost) return;
     try {
       sessionStorage.setItem('spotlight_last_reel_index_v1', String(activeIndex));
     } catch {}
-  }, [activeIndex]);
+  }, [activeIndex, hasInitialPost]);
 
   // Scroll to saved index on initial mount if not starting from a deep link
   useEffect(() => {
@@ -1205,18 +1210,23 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
     }
   }, []);
 
-  // When location changes, reset to the first video (index 0) of the new location
+  // When location changes, reset to the deep-linked reel (if active) or index 0 of the new location
   const currentLocationKey = `${activeLocation?.lat}_${activeLocation?.lng}`;
   useEffect(() => {
     if (prevLocationKeyRef.current && prevLocationKeyRef.current !== currentLocationKey) {
-      setActiveIndex(0);
-      activeIndexRef.current = 0;
+      const targetIdx = initialPostId ? videoReelsRef.current.findIndex((p) => p.id === initialPostId) : -1;
+      const nextIdx = targetIdx !== -1 ? targetIdx : 0;
+      setActiveIndex(nextIdx);
+      activeIndexRef.current = nextIdx;
       if (containerRef.current) {
-        containerRef.current.scrollTo({ top: 0, behavior: 'instant' });
+        containerRef.current.scrollTo({
+          top: nextIdx * containerRef.current.clientHeight,
+          behavior: 'instant'
+        });
       }
     }
     prevLocationKeyRef.current = currentLocationKey;
-  }, [currentLocationKey]);
+  }, [currentLocationKey, initialPostId]);
 
   // Listen for scroll-to-top event (e.g. user taps Reels tab while already on Reels)
   useEffect(() => {
@@ -1813,8 +1823,8 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
             key={post.id}
             post={post}
             index={idx}
-            isActive={idx === activeIndex && !isPaused && !showComments}
-            isPaused={isPaused || showComments}
+            isActive={hasInitialPost && idx === activeIndex && !isPaused && !showComments}
+            isPaused={isPaused || showComments || !hasInitialPost}
             isNear={Math.abs(idx - activeIndex) <= 1}
             shouldPreloadNext={idx === activeIndex + 1 && activeVideoReady}
             isMuted={isMuted}
