@@ -28,6 +28,8 @@ import {
   updateStoredProperty
 } from '../../services/marketplaceService';
 import { useAuth } from '../../context/AuthContext';
+import { ShareModal } from '../common/ShareModal';
+import { buildPropertySharePayload, SharePayload } from '../../services/shareService';
 
 interface PropertyDetailsPanelProps {
   property: MarketplaceProperty;
@@ -139,18 +141,10 @@ export const PropertyDetailsPanel: React.FC<PropertyDetailsPanelProps> = ({
     }, 1200);
   };
 
+  const [shareTarget, setShareTarget] = useState<SharePayload | null>(null);
+
   const handleShare = () => {
-    if (navigator.share) {
-      navigator.share({
-        title: property.title,
-        text: `Check out ${property.title} for ${property.price} on Spotlight360 Real Estate`,
-        url: window.location.href
-      }).catch(() => {});
-    } else {
-      navigator.clipboard?.writeText(window.location.href);
-      setShowCopySuccess(true);
-      setTimeout(() => setShowCopySuccess(false), 2000);
-    }
+    setShareTarget(buildPropertySharePayload(property));
   };
 
   const handleWhatsAppClick = () => {
@@ -787,6 +781,9 @@ export const PropertyDetailsPanel: React.FC<PropertyDetailsPanelProps> = ({
             </button>
           </div>
         </div>
+      )}
+      {shareTarget && (
+        <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
       )}
     </aside>
   );

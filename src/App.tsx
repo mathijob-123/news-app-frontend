@@ -52,6 +52,12 @@ import { SavedItemsModal } from './components/marketplace/SavedItemsModal';
 import { SellerProfileModal } from './components/marketplace/SellerProfileModal';
 import { MarketplaceLandingPage } from './components/marketplace/MarketplaceLandingPage';
 import { ShareModal } from './components/common/ShareModal';
+import { PublicUserProfileModal } from './components/profile/PublicUserProfileModal';
+import {
+  fetchPublicProfileById,
+  PublicProfileSummary,
+  SharePayload
+} from './services/shareService';
 import { Share } from '@capacitor/share';
 import './components/marketplace/marketplace.css';
 import {
@@ -115,43 +121,72 @@ export const AppContent: React.FC = () => {
 
   const getInitialNav = () => {
     let deepPostId: string | undefined = undefined;
+    let deepNewsId: string | undefined = undefined;
+    let deepProductId: string | undefined = undefined;
+    let deepPropertyId: string | undefined = undefined;
+    let deepJobId: string | undefined = undefined;
+    let deepProfileId: string | undefined = undefined;
     let hasResetToken = false;
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
       deepPostId = sp.get('post') || sp.get('spot') || sp.get('video') || undefined;
+      deepNewsId = sp.get('news') || undefined;
+      deepProductId = sp.get('product') || sp.get('olx') || undefined;
+      deepPropertyId = sp.get('property') || undefined;
+      deepJobId = sp.get('job') || undefined;
+      deepProfileId = sp.get('profile') || sp.get('user') || undefined;
       hasResetToken = Boolean(sp.get('resetToken'));
     }
     if (hasResetToken) {
-      return { view: 'profile' as const, tab: 'profile' as TabType, module: 'main' as AppModule, deepPostId: undefined };
+      return { view: 'profile' as const, tab: 'profile' as TabType, module: 'main' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
+    }
+    if (deepNewsId) {
+      return { view: 'feed' as const, tab: 'home' as TabType, module: 'main' as AppModule, deepPostId: undefined, deepNewsId, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
     }
     if (deepPostId) {
-      return { view: 'spots' as const, tab: 'spots' as TabType, module: 'main' as AppModule, deepPostId };
+      return { view: 'spots' as const, tab: 'spots' as TabType, module: 'main' as AppModule, deepPostId, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
+    }
+    if (deepProductId) {
+      return { view: 'olx' as const, tab: 'marketplace' as TabType, module: 'olx' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
+    }
+    if (deepPropertyId) {
+      return { view: 'real_estate' as const, tab: 'marketplace' as TabType, module: 'realEstate' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId, deepJobId: undefined, deepProfileId: undefined };
+    }
+    if (deepJobId) {
+      return { view: 'jobs' as const, tab: 'marketplace' as TabType, module: 'jobs' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId, deepProfileId: undefined };
+    }
+    if (deepProfileId) {
+      return { view: 'feed' as const, tab: 'home' as TabType, module: 'main' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId };
     }
     const path = typeof window !== 'undefined' ? window.location.pathname : '/';
     if (path === '/marketplace') {
-      return { view: 'marketplace' as const, tab: 'marketplace' as TabType, module: 'main' as AppModule, deepPostId: undefined };
+      return { view: 'marketplace' as const, tab: 'marketplace' as TabType, module: 'main' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
     }
     if (path === '/olx' || path === '/marketplace/olx') {
-      return { view: 'olx' as const, tab: 'marketplace' as TabType, module: 'olx' as AppModule, deepPostId: undefined };
+      return { view: 'olx' as const, tab: 'marketplace' as TabType, module: 'olx' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
     }
     if (path === '/jobs' || path === '/marketplace/jobs') {
-      return { view: 'jobs' as const, tab: 'marketplace' as TabType, module: 'jobs' as AppModule, deepPostId: undefined };
+      return { view: 'jobs' as const, tab: 'marketplace' as TabType, module: 'jobs' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
     }
     if (path === '/real-estate' || path === '/marketplace/real-estate') {
-      return { view: 'real_estate' as const, tab: 'marketplace' as TabType, module: 'realEstate' as AppModule, deepPostId: undefined };
+      return { view: 'real_estate' as const, tab: 'marketplace' as TabType, module: 'realEstate' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
     }
     if (path === '/points') {
-      return { view: 'monetization' as const, tab: 'spots' as TabType, module: 'main' as AppModule, deepPostId: undefined };
+      return { view: 'monetization' as const, tab: 'spots' as TabType, module: 'main' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
     }
     if (path === '/profile') {
-      return { view: 'profile' as const, tab: 'profile' as TabType, module: 'main' as AppModule, deepPostId: undefined };
+      return { view: 'profile' as const, tab: 'profile' as TabType, module: 'main' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
     }
-    return { view: 'spots' as const, tab: 'spots' as TabType, module: 'main' as AppModule, deepPostId: undefined };
+    return { view: 'spots' as const, tab: 'spots' as TabType, module: 'main' as AppModule, deepPostId: undefined, deepNewsId: undefined, deepProductId: undefined, deepPropertyId: undefined, deepJobId: undefined, deepProfileId: undefined };
   };
 
   const initialNav = useMemo(() => getInitialNav(), []);
   const [activeTab, setActiveTab] = useState<TabType>(initialNav.tab);
   const [selectedSpotPostId, setSelectedSpotPostId] = useState<string | undefined>(initialNav.deepPostId);
+  const [deepLinkNewsId, setDeepLinkNewsId] = useState<string | undefined>(initialNav.deepNewsId);
+  const [deepLinkJobId, setDeepLinkJobId] = useState<string | undefined>(initialNav.deepJobId);
+  const [deepLinkProfile, setDeepLinkProfile] = useState<PublicProfileSummary | null>(null);
+  const [genericShareTarget, setGenericShareTarget] = useState<SharePayload | null>(null);
   const [posts, setPosts] = useState<VideoPost[]>(getStoredPosts());
   const [initialFeedReady, setInitialFeedReady] = useState<boolean>(() => hasServerSyncedPosts());
   const [ads, setAds] = useState<Advertisement[]>(getStoredAds());
@@ -696,36 +731,92 @@ export const AppContent: React.FC = () => {
     };
   }, []);
 
-  // Deep linking handler: if user arrives with ?post=<id> or ?spot=<id>, load and jump directly to that reel
+  // Unified Deep linking handler: ?post=, ?news=, ?product=, ?property=, ?job=, ?profile=
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
     const deepPostId = sp.get('post') || sp.get('spot') || sp.get('video');
-    if (!deepPostId) return;
+    const deepNewsId = sp.get('news');
+    const deepProductId = sp.get('product') || sp.get('olx');
+    const deepPropertyId = sp.get('property');
+    const deepJobId = sp.get('job');
+    const deepProfileId = sp.get('profile') || sp.get('user');
 
-    setSelectedSpotPostId(deepPostId);
-    setActiveTab('spots');
-    setActiveView('spots');
-    setActiveModule('main');
+    if (deepNewsId) {
+      setDeepLinkNewsId(deepNewsId);
+      setActiveTab('home');
+      setActiveView('feed');
+      setActiveModule('main');
+    }
 
-    apiClient.getPostById(deepPostId).then((targetPost) => {
-      if (targetPost) {
-        if (targetPost.location) {
-          setActiveLocation(targetPost.location);
-          saveActiveLocation(targetPost.location);
-        }
-        setPosts((prev) => {
-          if (prev.some((p) => p.id === targetPost.id)) {
-            return prev;
-          }
-          const updated = [targetPost, ...prev];
-          savePosts(updated);
-          return updated;
-        });
+    if (deepProfileId) {
+      fetchPublicProfileById(deepProfileId).then((prof) => {
+        if (prof) setDeepLinkProfile(prof);
+      }).catch(() => {});
+    }
+
+    if (deepProductId) {
+      setActiveModule('olx');
+      setActiveView('olx');
+      setOlxTab('home');
+      const localMatch = getStoredProducts().find((p) => p.id === deepProductId);
+      if (localMatch) {
+        setSelectedProduct(localMatch);
+      } else {
+        fetchProductsFromSupabase().then((list) => {
+          const matched = list.find((p) => p.id === deepProductId);
+          if (matched) setSelectedProduct(matched);
+        }).catch(() => {});
       }
-    }).catch((err) => {
-      console.warn('[Deep Link] Failed to fetch shared post:', err);
-    });
+    }
+
+    if (deepPropertyId) {
+      setActiveModule('realEstate');
+      setActiveView('real_estate');
+      setRealEstateTab('home');
+      const localProp = getStoredProperties().find((p) => p.id === deepPropertyId);
+      if (localProp) {
+        setSelectedProperty(localProp);
+      } else {
+        fetchPropertiesFromSupabase().then((list) => {
+          const matched = list.find((p) => p.id === deepPropertyId);
+          if (matched) setSelectedProperty(matched);
+        }).catch(() => {});
+      }
+    }
+
+    if (deepJobId) {
+      setActiveModule('jobs');
+      setActiveView('jobs');
+      setJobsTab('jobsHome');
+      setDeepLinkJobId(deepJobId);
+    }
+
+    if (deepPostId) {
+      setSelectedSpotPostId(deepPostId);
+      setActiveTab('spots');
+      setActiveView('spots');
+      setActiveModule('main');
+
+      apiClient.getPostById(deepPostId).then((targetPost) => {
+        if (targetPost) {
+          if (targetPost.location) {
+            setActiveLocation(targetPost.location);
+            saveActiveLocation(targetPost.location);
+          }
+          setPosts((prev) => {
+            if (prev.some((p) => p.id === targetPost.id)) {
+              return prev;
+            }
+            const updated = [targetPost, ...prev];
+            savePosts(updated);
+            return updated;
+          });
+        }
+      }).catch((err) => {
+        console.warn('[Deep Link] Failed to fetch shared post:', err);
+      });
+    }
   }, []);
 
   // Real-time comment synchronization: update post comment count across all views when any user comments
@@ -1515,6 +1606,19 @@ export const AppContent: React.FC = () => {
           onClose={() => setShareModalPost(null)}
         />
       )}
+      {genericShareTarget && (
+        <ShareModal
+          target={genericShareTarget}
+          onClose={() => setGenericShareTarget(null)}
+        />
+      )}
+      {deepLinkProfile && (
+        <PublicUserProfileModal
+          profile={deepLinkProfile}
+          onShare={(target) => setGenericShareTarget(target)}
+          onClose={() => setDeepLinkProfile(null)}
+        />
+      )}
 
       {/* 12. Floating Bookmark / Save Toast Pill */}
       {saveToastMessage && (
@@ -1664,6 +1768,8 @@ export const AppContent: React.FC = () => {
                 apiClient.trackAdImpression(ad.id);
               }}
               refreshSignal={newsRefreshSignal}
+              initialNewsId={deepLinkNewsId}
+              onClearInitialNews={() => setDeepLinkNewsId(undefined)}
             />
           )}
 
@@ -1945,6 +2051,8 @@ export const AppContent: React.FC = () => {
                   </div>
                   <JobsMarketplace
                     currentLocationName={activeLocation.neighborhood || activeLocation.placeName || 'Chennai'}
+                    initialJobId={deepLinkJobId}
+                    onClearInitialJob={() => setDeepLinkJobId(undefined)}
                   />
                 </div>
               )}

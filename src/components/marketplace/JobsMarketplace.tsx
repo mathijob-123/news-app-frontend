@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   MapPin,
@@ -16,13 +16,19 @@ import {
 } from 'lucide-react';
 import type { MarketplaceJob, JobCategory } from '../../types/marketplace';
 import { getStoredJobs, toggleStoredJobSaved } from '../../services/marketplaceService';
+import { ShareModal } from '../common/ShareModal';
+import { buildJobSharePayload, SharePayload } from '../../services/shareService';
 
 interface JobsMarketplaceProps {
   currentLocationName?: string;
+  initialJobId?: string;
+  onClearInitialJob?: () => void;
 }
 
 export const JobsMarketplace: React.FC<JobsMarketplaceProps> = ({
-  currentLocationName = 'Chennai'
+  currentLocationName = 'Chennai',
+  initialJobId,
+  onClearInitialJob
 }) => {
   const [jobs, setJobs] = useState<MarketplaceJob[]>(getStoredJobs());
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -30,6 +36,16 @@ export const JobsMarketplace: React.FC<JobsMarketplaceProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<JobCategory | 'All'>('All');
   const [selectedJob, setSelectedJob] = useState<MarketplaceJob | null>(null);
   const [showApplyModal, setShowApplyModal] = useState(false);
+  const [shareJobTarget, setShareJobTarget] = useState<SharePayload | null>(null);
+
+  useEffect(() => {
+    if (!initialJobId) return;
+    const matched = jobs.find((j) => j.id === initialJobId);
+    if (matched) {
+      setSelectedJob(matched);
+      onClearInitialJob?.();
+    }
+  }, [initialJobId, jobs, onClearInitialJob]);
 
   const handleRefreshJobs = () => {
     setIsRefreshing(true);
@@ -378,13 +394,24 @@ export const JobsMarketplace: React.FC<JobsMarketplaceProps> = ({
                 </div>
               </div>
 
-              <button
-                onClick={() => setSelectedJob(null)}
-                className="m-action-circle-btn"
-                style={{ width: '32px', height: '32px' }}
-              >
-                <X size={16} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setShareJobTarget(buildJobSharePayload(selectedJob))}
+                  className="m-action-circle-btn"
+                  style={{ width: '32px', height: '32px' }}
+                  title="Share Job"
+                >
+                  <Share2 size={15} />
+                </button>
+                <button
+                  onClick={() => setSelectedJob(null)}
+                  className="m-action-circle-btn"
+                  style={{ width: '32px', height: '32px' }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
 
             <div className="m-modal-body">
@@ -603,6 +630,9 @@ export const JobsMarketplace: React.FC<JobsMarketplaceProps> = ({
             </form>
           </div>
         </div>
+      )}
+      {shareJobTarget && (
+        <ShareModal target={shareJobTarget} onClose={() => setShareJobTarget(null)} />
       )}
     </div>
   );

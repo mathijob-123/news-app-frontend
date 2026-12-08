@@ -13,7 +13,8 @@ import {
   Newspaper,
   Upload,
   ShieldCheck,
-  Smartphone
+  Smartphone,
+  Share2
 } from 'lucide-react';
 import type { LocationCoordinates } from '../../types';
 import type {
@@ -28,6 +29,12 @@ import {
   setNewsCreatorToken
 } from '../../services/newsFeedService';
 import { SubmitNewsModal } from './SubmitNewsModal';
+import { ShareModal } from '../common/ShareModal';
+import {
+  buildNewsSharePayload,
+  buildProfileSharePayload,
+  SharePayload
+} from '../../services/shareService';
 
 interface NewsCreatorAuthAndDashboardProps {
   activeLocation?: LocationCoordinates;
@@ -82,6 +89,7 @@ export const NewsCreatorAuthAndDashboard: React.FC<NewsCreatorAuthAndDashboardPr
   const [dashLoading, setDashLoading] = useState(false);
   const [showPostForm, setShowPostForm] = useState(false);
   const [editingPost, setEditingPost] = useState<ManagedNewsPost | null>(null);
+  const [creatorShareTarget, setCreatorShareTarget] = useState<SharePayload | null>(null);
 
   // OTP Verification widget
   const [otpInput, setOtpInput] = useState('');
@@ -327,6 +335,40 @@ export const NewsCreatorAuthAndDashboard: React.FC<NewsCreatorAuthAndDashboardPr
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {creator && (
+              <button
+                type="button"
+                onClick={() =>
+                  setCreatorShareTarget(
+                    buildProfileSharePayload({
+                      id: creator.creatorId,
+                      displayName: creator.mediaName || creator.fullName,
+                      handle: creator.creatorId,
+                      location: [creator.location, creator.district].filter(Boolean).join(', '),
+                      avatar: creator.profilePhoto,
+                      bio: creator.about || undefined
+                    })
+                  )
+                }
+                title="Share News Creator Profile"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  background: '#F4510B',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '6px 10px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                <Share2 size={13} />
+                Share
+              </button>
+            )}
             {creator && (
               <button
                 type="button"
@@ -1001,6 +1043,31 @@ export const NewsCreatorAuthAndDashboard: React.FC<NewsCreatorAuthAndDashboardPr
                           </div>
                         )}
 
+                        {item.status === 'APPROVED' && (
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setCreatorShareTarget(buildNewsSharePayload(item))}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '5px 10px',
+                                borderRadius: '8px',
+                                border: '1px solid #FED7AA',
+                                background: '#FFF7ED',
+                                color: '#F4510B',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              <Share2 size={12} />
+                              Share
+                            </button>
+                          </div>
+                        )}
+
                         {item.status !== 'APPROVED' && (
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
                             <button
@@ -1166,6 +1233,12 @@ export const NewsCreatorAuthAndDashboard: React.FC<NewsCreatorAuthAndDashboardPr
             loadDashboard();
             onNewsSubmitted?.();
           }}
+        />
+      )}
+      {creatorShareTarget && (
+        <ShareModal
+          target={creatorShareTarget}
+          onClose={() => setCreatorShareTarget(null)}
         />
       )}
     </div>

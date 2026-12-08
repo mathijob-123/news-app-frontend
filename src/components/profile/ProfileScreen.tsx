@@ -54,6 +54,8 @@ import {
 import { getStoredPosts, isPostSaved, isPostLiked } from '../../services/storageService';
 import { useAuth } from '../../context/AuthContext';
 import { authService } from '../../services/authService';
+import { ShareModal } from '../common/ShareModal';
+import { buildProfileSharePayload, SharePayload } from '../../services/shareService';
 
 interface ProfileScreenProps {
   user: User;
@@ -96,6 +98,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [activeTab, setActiveTab] = useState<ProfileTab>('posts');
   const [showEditModal, setShowEditModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [shareProfileTarget, setShareProfileTarget] = useState<SharePayload | null>(null);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
@@ -347,6 +350,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             >
               <Edit3 size={12} />
               <span>Edit</span>
+            </button>
+
+            <button
+              onClick={() =>
+                setShareProfileTarget(
+                  buildProfileSharePayload({
+                    id: user.id,
+                    displayName: user.displayName,
+                    handle: user.handle,
+                    location: user.homeLocation?.neighborhood || user.homeLocation?.placeName,
+                    avatar: user.avatar,
+                    bio: user.bio
+                  })
+                )
+              }
+              style={{
+                padding: '6px',
+                borderRadius: '8px',
+                background: '#fff7ed',
+                border: '1px solid #fed7aa',
+                color: '#ea580c',
+                cursor: 'pointer'
+              }}
+              title="Share My Profile"
+              aria-label="Share My Profile"
+            >
+              <Share2 size={15} />
             </button>
 
             <button
@@ -1688,6 +1718,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </button>
           </div>
         </div>
+      )}
+      {shareProfileTarget && (
+        <ShareModal target={shareProfileTarget} onClose={() => setShareProfileTarget(null)} />
       )}
     </div>
   );

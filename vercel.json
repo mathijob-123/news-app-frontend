@@ -1,12 +1,40 @@
 {
   "rewrites": [
     {
+      "source": "/news/(.*)",
+      "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/news/$1"
+    },
+    {
+      "source": "/user/(.*)",
+      "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/user/$1"
+    },
+    {
+      "source": "/product/(.*)",
+      "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/product/$1"
+    },
+    {
+      "source": "/property/(.*)",
+      "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/property/$1"
+    },
+    {
+      "source": "/job/(.*)",
+      "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/job/$1"
+    },
+    {
       "source": "/reel/(.*)",
       "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/reel/$1"
     },
     {
       "source": "/r/(.*)",
       "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/r/$1"
+    },
+    {
+      "source": "/watch/(.*)",
+      "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/watch/$1"
+    },
+    {
+      "source": "/share/(.*)",
+      "destination": "https://news-app-backend-mathis-projects-a3546874.vercel.app/share/$1"
     },
     {
       "source": "/api/(.*)",

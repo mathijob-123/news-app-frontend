@@ -1,66 +1,37 @@
 import React, { useState } from 'react';
-import { X, Copy, Check, Send, Share2, Download, Video, Loader2, Link2, Film } from 'lucide-react';
+import { X, Copy, Check, Send, Share2, Download, Video, Loader2, Link2, Film, Newspaper, User as UserIcon, ShoppingBag } from 'lucide-react';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import type { VideoPost } from '../../types';
 import { API_BASE } from '../../services/apiConfig';
+import {
+  buildReelSharePayload,
+  copyShareUrl,
+  isNativeCapacitorEnv,
+  openWhatsAppShare,
+  SharePayload,
+  triggerNativeOrWebShare
+} from '../../services/shareService';
 
 interface ShareModalProps {
-  post: VideoPost;
+  post?: VideoPost;
+  target?: SharePayload;
   onClose: () => void;
 }
 
-export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
+export const ShareModal: React.FC<ShareModalProps> = ({ post, target, onClose }) => {
   const [copied, setCopied] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [isSharingVideoFile, setIsSharingVideoFile] = useState(false);
 
-  // Resolves the public rich preview URL for video reels
-  // Always uses the canonical public spotlight360.in domain in APK and web
-  const getShareBaseUrl = (): string => {
-    const envDomain = (import.meta.env.VITE_CUSTOM_DOMAIN || import.meta.env.VITE_SITE_URL) as string | undefined;
-    if (envDomain && envDomain.trim() && !envDomain.includes('vercel.app')) {
-      return envDomain.trim().replace(/\/+$/, '');
-    }
-
-    if (typeof window !== 'undefined' && window.location.origin) {
-      const origin = window.location.origin.replace(/\/+$/, '');
-      const hostname = (window.location.hostname || '').toLowerCase();
-      const isCapacitorLocal =
-        window.location.protocol === 'capacitor:' ||
-        window.location.protocol === 'file:' ||
-        hostname === 'localhost' ||
-        hostname === '127.0.0.1';
-
-      // If running on custom domain (e.g. spotlight360.in or www.spotlight360.in), keep canonical www.spotlight360.in
-      if (!isCapacitorLocal) {
-        if (hostname === 'spotlight360.in' || hostname === 'www.spotlight360.in') {
-          return 'https://www.spotlight360.in';
-        }
-        return origin;
-      }
-    }
-
-    return 'https://www.spotlight360.in';
-  };
-
-  const getShareUrl = () => {
-    const base = getShareBaseUrl();
-    return `${base}/reel/${encodeURIComponent(post.id)}`;
-  };
-
-  const shareUrl = getShareUrl();
-  const shareTitle = post.headline || 'Spotlight 360 Ground Report';
-  const locationText =
-    post.location?.placeName ||
-    post.location?.neighborhood ||
-    post.location?.district ||
-    post.district ||
-    'Hyperlocal Report';
-
-  const shareTextWithoutUrl = `🔴 Spotlight 360 | Ground Report\n📍 Location: ${locationText}\n🎬 Headline: ${shareTitle}`;
-  const shareMessage = `${shareTextWithoutUrl}\n\n▶️ Watch Reel:\n${shareUrl}`;
+  const payload: SharePayload = target || buildReelSharePayload(post!);
+  const shareUrl = payload.shareUrl;
+  const shareTitle = payload.title;
+  const locationText = payload.locationText || payload.subtitle || 'Spotlight360';
+  const shareTextWithoutUrl = payload.nativeText;
+  const shareMessage = payload.whatsappText;
+  const isVideoPost = Boolean(post && post.type === 'video' && post.mediaUrl);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -70,72 +41,29 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
   };
 
   /**
-   * Primary Share Handler: Shares the video as a link via native system share sheet or Web Share API.
+   * Primary Share Handler: Shares the exact content link via native system share sheet or Web Share API.
    */
   const handleShareLink = async () => {
-    const isNativeCapacitor =
-      typeof window !== 'undefined' &&
-      (window.location.protocol === 'capacitor:' ||
-        window.location.protocol === 'file:' ||
-        (window.location.hostname === 'localhost' && !window.location.port));
-
-    // 1. Native Capacitor Share (Android & iOS APK)
-    if (isNativeCapacitor) {
-      try {
-        await Share.share({
-          title: shareTitle,
-          text: shareTextWithoutUrl,
-          url: shareUrl,
-          dialogTitle: 'Share Video Link'
-        });
-        showToast('✓ Video link shared!');
-        onClose();
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-      }
+    const result = await triggerNativeOrWebShare(payload);
+    if (result === 'shared') {
+      showToast('✓ Link shared!');
+      onClose();
+    } else if (result === 'copied') {
+      setCopied(true);
+      showToast('✓ Link copied to clipboard!');
+      setTimeout(() => setCopied(false), 2500);
     }
-
-    // 2. Web Share API (Mobile Browsers)
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({
-          title: shareTitle,
-          text: shareMessage,
-          url: shareUrl
-        });
-        showToast('✓ Video link shared!');
-        onClose();
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-
-    // 3. Fallback: Copy Link
-    await handleCopyLink();
   };
 
   /**
    * Copy link to clipboard
    */
   const handleCopyLink = async () => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-      } else {
-        const input = document.createElement('input');
-        input.value = shareUrl;
-        document.body.appendChild(input);
-        input.select();
-        document.execCommand('copy');
-        document.body.removeChild(input);
-      }
+    const ok = await copyShareUrl(shareUrl);
+    if (ok) {
       setCopied(true);
-      showToast('✓ Video link copied to clipboard!');
+      showToast('✓ Link copied to clipboard!');
       setTimeout(() => setCopied(false), 2500);
-    } catch (err) {
-      console.warn('Copy failed:', err);
     }
   };
 
@@ -143,8 +71,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
    * Share link directly to WhatsApp
    */
   const handleShareWhatsApp = () => {
-    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareMessage)}`;
-    window.open(waUrl, '_blank');
+    openWhatsAppShare(payload);
     onClose();
   };
 
@@ -152,14 +79,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
    * Share to Instagram (Native system share sheet on mobile or copies caption + link and opens Instagram)
    */
   const handleShareInstagram = async () => {
-    const isNativeCapacitor =
-      typeof window !== 'undefined' &&
-      (window.location.protocol === 'capacitor:' ||
-        window.location.protocol === 'file:' ||
-        (window.location.hostname === 'localhost' && !window.location.port));
-
-    // In native Android APK, trigger system share sheet targeting Instagram Stories/Direct/Reels
-    if (isNativeCapacitor) {
+    if (isNativeCapacitorEnv()) {
       try {
         await Share.share({
           title: shareTitle,
@@ -167,7 +87,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
           url: shareUrl,
           dialogTitle: 'Share to Instagram'
         });
-        showToast('✓ Video link shared!');
+        showToast('✓ Link shared!');
         onClose();
         return;
       } catch (err: any) {
@@ -175,7 +95,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
       }
     }
 
-    // Try Web Share API (Mobile Chrome / Safari)
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
@@ -183,7 +102,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
           text: shareMessage,
           url: shareUrl
         });
-        showToast('✓ Video link shared!');
+        showToast('✓ Link shared!');
         onClose();
         return;
       } catch (err: any) {
@@ -228,7 +147,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
    * Optional: Share actual MP4 Video File + Link (WhatsApp renders playable video with Play icon & duration like Instagram)
    */
   const handleShareVideoFile = async () => {
-    if (!post.mediaUrl || isSharingVideoFile) return;
+    if (!post?.mediaUrl || isSharingVideoFile) return;
     setIsSharingVideoFile(true);
     showToast('Preparing playable video for WhatsApp / Apps...');
 
@@ -319,6 +238,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
    * Optional: Download the MP4 file to gallery
    */
   const handleDownloadVideo = async () => {
+    if (!post?.mediaUrl) return;
     try {
       setIsDownloading(true);
       const cleanHeadline = (post.headline || 'spotlight360_video')
@@ -408,7 +328,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
                 color: '#ea580c'
               }}
             >
-              <Video size={18} />
+              {payload.type === 'news' ? (
+                <Newspaper size={18} />
+              ) : payload.type === 'profile' ? (
+                <UserIcon size={18} />
+              ) : payload.type === 'product' || payload.type === 'property' || payload.type === 'job' ? (
+                <ShoppingBag size={18} />
+              ) : (
+                <Video size={18} />
+              )}
             </div>
             <div>
               <h3
@@ -419,10 +347,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
                   margin: 0
                 }}
               >
-                Share Video Link
+                {payload.type === 'news'
+                  ? 'Share News Article'
+                  : payload.type === 'profile'
+                  ? 'Share Profile'
+                  : payload.type === 'product' || payload.type === 'property' || payload.type === 'job'
+                  ? 'Share Listing'
+                  : 'Share Video Link'}
               </h3>
               <p style={{ fontSize: '11px', color: 'var(--text-tertiary)', margin: 0 }}>
-                Share video link to WhatsApp, Instagram & Apps
+                Share directly to WhatsApp, Apps or Copy Link
               </p>
             </div>
           </div>
@@ -459,9 +393,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
             alignItems: 'center'
           }}
         >
-          {post.thumbnailUrl && (
+          {payload.imageUrl && (
             <img
-              src={post.thumbnailUrl}
+              src={payload.imageUrl}
               alt=""
               style={{
                 width: '44px',
@@ -514,10 +448,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
             }}
           >
             <Share2 size={18} />
-            <span>Share Video Link (WhatsApp / Apps)</span>
+            <span>
+              {payload.type === 'reel'
+                ? 'Share Video Link (WhatsApp / Apps)'
+                : 'Share Link (WhatsApp / Apps)'}
+            </span>
           </button>
 
-          {post.type === 'video' && post.mediaUrl && (
+          {isVideoPost && (
             <button
               onClick={handleShareVideoFile}
               disabled={isSharingVideoFile}
@@ -551,7 +489,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(5, 1fr)',
+            gridTemplateColumns: isVideoPost ? 'repeat(5, 1fr)' : 'repeat(4, 1fr)',
             gap: '10px',
             marginBottom: '18px'
           }}
@@ -722,40 +660,42 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose }) => {
           </button>
 
           {/* Save MP4 Video */}
-          <button
-            onClick={handleDownloadVideo}
-            disabled={isDownloading}
-            title="Download MP4 video file to device gallery"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '6px',
-              background: 'transparent',
-              border: 'none',
-              cursor: isDownloading ? 'not-allowed' : 'pointer',
-              padding: 0
-            }}
-          >
-            <div
+          {isVideoPost && (
+            <button
+              onClick={handleDownloadVideo}
+              disabled={isDownloading}
+              title="Download MP4 video file to device gallery"
               style={{
-                width: '50px',
-                height: '50px',
-                borderRadius: '50%',
-                background: '#0ea5e9',
                 display: 'flex',
+                flexDirection: 'column',
                 alignItems: 'center',
-                justifyContent: 'center',
-                color: '#ffffff',
-                boxShadow: '0 4px 12px rgba(14, 165, 233, 0.35)'
+                gap: '6px',
+                background: 'transparent',
+                border: 'none',
+                cursor: isDownloading ? 'not-allowed' : 'pointer',
+                padding: 0
               }}
             >
-              {isDownloading ? <Loader2 size={20} className="animate-spin" /> : <Download size={21} />}
-            </div>
-            <span style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
-              {isDownloading ? 'Saving...' : 'Save MP4'}
-            </span>
-          </button>
+              <div
+                style={{
+                  width: '50px',
+                  height: '50px',
+                  borderRadius: '50%',
+                  background: '#0ea5e9',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#ffffff',
+                  boxShadow: '0 4px 12px rgba(14, 165, 233, 0.35)'
+                }}
+              >
+                {isDownloading ? <Loader2 size={20} className="animate-spin" /> : <Download size={21} />}
+              </div>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
+                {isDownloading ? 'Saving...' : 'Save MP4'}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Copy Link Direct Bar */}

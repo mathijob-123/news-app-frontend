@@ -1231,13 +1231,13 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
     return () => window.removeEventListener('lp:spots-scroll-top', handleScrollTop);
   }, []);
 
-  // Set initial post and scroll to it when initialPostId changes
+  // Set initial post and scroll to it when initialPostId changes or resolves after fetch
   useEffect(() => {
     if (initialPostId && containerRef.current && videoReels.length > 0) {
       if (hasScrolledInitialRef.current !== initialPostId) {
-        hasScrolledInitialRef.current = initialPostId;
         const idx = videoReels.findIndex((p) => p.id === initialPostId);
         if (idx !== -1) {
+          hasScrolledInitialRef.current = initialPostId;
           setActiveIndex(idx);
           activeIndexRef.current = idx;
           containerRef.current.scrollTo({

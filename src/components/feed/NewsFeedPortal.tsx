@@ -37,6 +37,8 @@ import {
 import { NewsArticleModal, formatNewsTimeAgo, formatViewsCompact } from './NewsArticleModal';
 import { FeedAdCard } from './FeedAdCard';
 import { NewsCard } from './NewsCard';
+import { ShareModal } from '../common/ShareModal';
+import { buildNewsSharePayload, SharePayload } from '../../services/shareService';
 
 interface NewsFeedPortalProps {
   activeLocation: LocationCoordinates;
@@ -56,6 +58,8 @@ interface NewsFeedPortalProps {
   onAdClick: (ad: Advertisement) => void;
   onAdImpression: (ad: Advertisement) => void;
   refreshSignal?: number;
+  initialNewsId?: string;
+  onClearInitialNews?: () => void;
 }
 
 const NAV_TAB_META: Record<
@@ -100,7 +104,9 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
   onReportCopyrightLegacy,
   onAdClick,
   onAdImpression,
-  refreshSignal = 0
+  refreshSignal = 0,
+  initialNewsId,
+  onClearInitialNews
 }) => {
   const activeAreaName =
     activeLocation.neighborhood || activeLocation.taluk || activeLocation.placeName || 'Ponneri';
@@ -147,6 +153,7 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
   const [seeAllLoading, setSeeAllLoading] = useState(false);
 
   const [activeArticle, setActiveArticle] = useState<PublicNewsPost | null>(null);
+  const [shareTarget, setShareTarget] = useState<SharePayload | null>(null);
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() => getBookmarkedNewsIds());
 
   const navScrollRef = useRef<HTMLDivElement>(null);
@@ -154,6 +161,25 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
   useEffect(() => {
     setSelectedLocalChip(activeAreaName);
   }, [activeAreaName]);
+
+  useEffect(() => {
+    if (!initialNewsId) return;
+    let active = true;
+    newsFeedService
+      .getNewsById(initialNewsId)
+      .then((article) => {
+        if (active && article) {
+          setActiveArticle(article);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        onClearInitialNews?.();
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialNewsId, onClearInitialNews]);
 
   useEffect(() => {
     if (externalSearchOpen) {
@@ -259,20 +285,9 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
     showToast(updated.includes(newsId) ? 'Saved to your reading bookmarks' : 'Removed from bookmarks');
   };
 
-  const handleShareArticle = async (article: PublicNewsPost, e?: React.MouseEvent) => {
+  const handleShareArticle = (article: PublicNewsPost, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const shareText = `${article.headline} — ${article.location} | Read on Spotlight360`;
-    const shareUrl = `${window.location.origin}/?news=${encodeURIComponent(article.id)}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: article.headline, text: shareText, url: shareUrl });
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
-        showToast('News link copied to clipboard');
-      }
-    } catch {
-      // User dismissed share sheet
-    }
+    setShareTarget(buildNewsSharePayload(article));
   };
 
   const handleViewUpdated = (newsId: string, updatedViews: number) => {
@@ -1122,9 +1137,19 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
                         >
                           {item.headline}
                         </h4>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#4B5563', fontWeight: 600 }}>
-                          <Eye size={12} color="#10152E" />
-                          <span>{formatViewsCompact(item.viewsCount)} Views</span>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', fontSize: '11px', color: '#4B5563', fontWeight: 600 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <Eye size={12} color="#10152E" />
+                            <span>{formatViewsCompact(item.viewsCount)} Views</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => handleShareArticle(item, e)}
+                            title="Share Trending News"
+                            style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
+                          >
+                            <Share2 size={13} color="#6B7280" />
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -1578,7 +1603,17 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
                           {item.location} • {formatNewsTimeAgo(item.publishedAt)} • {formatViewsCompact(item.viewsCount)} views
                         </div>
                       </div>
-                      <ChevronRight size={16} color="#F4510B" style={{ flexShrink: 0 }} />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={(e) => handleShareArticle(item, e)}
+                          title="Share Local News"
+                          style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center' }}
+                        >
+                          <Share2 size={14} color="#6B7280" />
+                        </button>
+                        <ChevronRight size={16} color="#F4510B" style={{ flexShrink: 0 }} />
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1653,6 +1688,14 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
           onRecordView={(id) => newsFeedService.recordView(id)}
           onViewRecorded={handleViewUpdated}
           onClose={() => setActiveArticle(null)}
+        />
+      )}
+
+      {/* SHARE MODAL (EXACT NEWS ARTICLE PAYLOAD) */}
+      {shareTarget && (
+        <ShareModal
+          target={shareTarget}
+          onClose={() => setShareTarget(null)}
         />
       )}
 

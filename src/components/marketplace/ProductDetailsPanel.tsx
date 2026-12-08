@@ -31,6 +31,8 @@ import {
   updateStoredProduct
 } from '../../services/marketplaceService';
 import { useAuth } from '../../context/AuthContext';
+import { ShareModal } from '../common/ShareModal';
+import { buildProductSharePayload, SharePayload } from '../../services/shareService';
 
 interface ProductDetailsPanelProps {
   product: MarketplaceProduct;
@@ -125,18 +127,10 @@ export const ProductDetailsPanel: React.FC<ProductDetailsPanelProps> = ({
     }, 1200);
   };
 
+  const [shareTarget, setShareTarget] = useState<SharePayload | null>(null);
+
   const handleShare = () => {
-    if (navigator.share) {
-      navigator.share({
-        title: product.title,
-        text: `Check out ${product.title} on Spotlight360 for ${formattedPrice}`,
-        url: window.location.href
-      }).catch(() => {});
-    } else {
-      navigator.clipboard.writeText(window.location.href);
-      setShowCopySuccess(true);
-      setTimeout(() => setShowCopySuccess(false), 2000);
-    }
+    setShareTarget(buildProductSharePayload(product));
   };
 
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
@@ -1064,6 +1058,9 @@ export const ProductDetailsPanel: React.FC<ProductDetailsPanelProps> = ({
             </button>
           </div>
         </div>
+      )}
+      {shareTarget && (
+        <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
       )}
     </aside>
   );

@@ -17,6 +17,8 @@ import {
   toggleBookmarkedNewsId
 } from '../../services/newsFeedService';
 import { NewsArticleModal, formatNewsTimeAgo, formatViewsCompact } from '../feed/NewsArticleModal';
+import { ShareModal } from '../common/ShareModal';
+import { buildNewsSharePayload, SharePayload } from '../../services/shareService';
 
 interface NewsSavedSearchModalProps {
   initialMode: 'saved' | 'search';
@@ -43,6 +45,7 @@ export const NewsSavedSearchModal: React.FC<NewsSavedSearchModalProps> = ({
   const [loading, setLoading] = useState(true);
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() => getBookmarkedNewsIds());
   const [activeArticle, setActiveArticle] = useState<PublicNewsPost | null>(null);
+  const [shareTarget, setShareTarget] = useState<SharePayload | null>(null);
 
   const loadNews = useCallback(
     async (pageNum = 1, append = false) => {
@@ -91,18 +94,9 @@ export const NewsSavedSearchModal: React.FC<NewsSavedSearchModalProps> = ({
     }
   };
 
-  const handleShare = async (article: PublicNewsPost, e?: React.MouseEvent) => {
+  const handleShare = (article: PublicNewsPost, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const url = `${window.location.origin}/?news=${encodeURIComponent(article.id)}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: article.headline, text: article.headline, url });
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(`${article.headline}\n${url}`);
-      }
-    } catch {
-      // User dismissed share
-    }
+    setShareTarget(buildNewsSharePayload(article));
   };
 
   return (
@@ -419,6 +413,9 @@ export const NewsSavedSearchModal: React.FC<NewsSavedSearchModalProps> = ({
           }}
           onClose={() => setActiveArticle(null)}
         />
+      )}
+      {shareTarget && (
+        <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
       )}
     </div>
   );
