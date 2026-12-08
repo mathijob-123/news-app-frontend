@@ -95,14 +95,14 @@ export async function recordVideoWatch(
   userId: string,
   postId: string,
   currentCycle?: number
-): Promise<void> {
-  if (!userId || !postId) return;
+): Promise<{ viewCount?: number; incremented?: boolean } | null> {
+  if (!userId || !postId) return null;
 
   const cycle = currentCycle || getWatchCycle(userId);
   const localSet = getLocalWatchedSet(userId);
 
   // If already marked in this session, skip redundant writes
-  if (localSet.has(postId)) return;
+  if (localSet.has(postId)) return null;
 
   localSet.add(postId);
   saveLocalWatchedSet(userId, localSet);
@@ -110,7 +110,22 @@ export async function recordVideoWatch(
   const watchId = `wh_${userId}_${postId}`;
   const now = new Date().toISOString();
 
-  // 1. Direct Supabase REST Upsert (fastest & cross-device)
+  // 1. Primary path: Backend API (calls atomic record_video_post_view RPC & returns authoritative viewCount)
+  try {
+    const res = await fetch(`${API_BASE}/videos/watch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, postId, cycleNumber: cycle })
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data && typeof data.viewCount === 'number') {
+        return { viewCount: data.viewCount, incremented: Boolean(data.incremented) };
+      }
+    }
+  } catch {}
+
+  // 2. Offline / direct Supabase REST fallback for watch history
   try {
     fetch(`${SUPABASE_REST_URL}/video_watch_history`, {
       method: 'POST',
@@ -130,14 +145,7 @@ export async function recordVideoWatch(
     }).catch(() => {});
   } catch {}
 
-  // 2. Backend API fallback
-  try {
-    fetch(`${API_BASE}/videos/watch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, postId, cycleNumber: cycle })
-    }).catch(() => {});
-  } catch {}
+  return null;
 }
 
 /**

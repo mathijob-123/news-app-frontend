@@ -179,14 +179,37 @@ export const AppContent: React.FC = () => {
   }, [effectiveUserId]);
 
   const handleVideoWatched = useCallback((postId: string) => {
-    recordVideoWatch(effectiveUserId, postId);
-    setWatchedPostIds((prev) => {
-      if (prev.has(postId)) return prev;
-      const next = new Set(prev);
-      next.add(postId);
-      return next;
-    });
-  }, [effectiveUserId]);
+    const alreadyWatchedInSession = watchedPostIds.has(postId);
+    if (!alreadyWatchedInSession) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? { ...p, viewCount: Math.max(0, Number(p.viewCount) || 0) + 1 }
+            : p
+        )
+      );
+      setWatchedPostIds((prev) => {
+        if (prev.has(postId)) return prev;
+        const next = new Set(prev);
+        next.add(postId);
+        return next;
+      });
+    }
+
+    recordVideoWatch(effectiveUserId, postId)
+      .then((res) => {
+        if (res && typeof res.viewCount === 'number') {
+          setPosts((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? { ...p, viewCount: Math.max(Number(p.viewCount) || 0, res.viewCount!) }
+                : p
+            )
+          );
+        }
+      })
+      .catch(() => {});
+  }, [effectiveUserId, watchedPostIds]);
 
   // Sync authenticated user and wallet into app user state
   useEffect(() => {

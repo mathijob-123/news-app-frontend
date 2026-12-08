@@ -10,6 +10,7 @@ import {
   VolumeX,
   Play,
   Flag,
+  Eye,
   ChevronDown,
   ShieldCheck,
   Compass,
@@ -886,6 +887,20 @@ const ReelCard: React.FC<ReelCardProps> = ({
             <Share2 size={22} />
           </div>
           <span className="rail-label">{post.shareCount}</span>
+        </button>
+
+        {/* Views */}
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={(e) => e.stopPropagation()}
+          title={`${(post.viewCount ?? 0).toLocaleString()} views`}
+          aria-label={`${(post.viewCount ?? 0).toLocaleString()} views`}
+        >
+          <div className="rail-icon-circle">
+            <Eye size={21} />
+          </div>
+          <span className="rail-label">{(post.viewCount ?? 0).toLocaleString()}</span>
         </button>
 
         {/* Save */}
