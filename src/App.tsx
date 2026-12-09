@@ -252,10 +252,14 @@ export const AppContent: React.FC = () => {
     if (authUser) {
       setUser(authUser);
       saveUser(authUser);
+    } else {
+      setUser(getStoredUser());
     }
     if (authWallet) {
       setWallet(authWallet);
       saveWallet(authWallet);
+    } else if (!authUser) {
+      setWallet(getStoredWallet());
     }
   }, [authUser, authWallet]);
 

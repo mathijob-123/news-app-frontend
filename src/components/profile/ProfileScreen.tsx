@@ -94,10 +94,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenNewsSearch,
   newsBookmarkCount = 0
 }) => {
-  const { logout, updateUser: authUpdateUser, isAdmin } = useAuth();
+  const { logout, deleteAccount, updateUser: authUpdateUser, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<ProfileTab>('posts');
   const [showEditModal, setShowEditModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showDeleteAccountConfirm, setShowDeleteAccountConfirm] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState('');
   const [shareProfileTarget, setShareProfileTarget] = useState<SharePayload | null>(null);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -1562,12 +1565,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
       {/* Settings Modal */}
       {showSettingsModal && (
-        <div className="bottom-sheet-backdrop" onClick={() => setShowSettingsModal(false)}>
+        <div
+          className="bottom-sheet-backdrop"
+          onClick={() => {
+            if (!isDeletingAccount) {
+              setShowSettingsModal(false);
+              setShowDeleteAccountConfirm(false);
+              setDeleteAccountError('');
+            }
+          }}
+        >
           <div className="bottom-sheet-content" onClick={(e) => e.stopPropagation()} style={{ padding: '20px' }}>
             <div className="sheet-handle-bar" />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 style={{ fontSize: '16px', fontWeight: 700 }}>App Settings & PWA</h3>
-              <button onClick={() => setShowSettingsModal(false)}>
+              <button
+                onClick={() => {
+                  if (!isDeletingAccount) {
+                    setShowSettingsModal(false);
+                    setShowDeleteAccountConfirm(false);
+                    setDeleteAccountError('');
+                  }
+                }}
+              >
                 <X size={18} />
               </button>
             </div>
@@ -1635,6 +1655,95 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <Trash2 size={15} />
                 Reset App & Demo Storage
               </button>
+
+              {!showDeleteAccountConfirm ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteAccountError('');
+                    setShowDeleteAccountConfirm(true);
+                  }}
+                  className="btn-secondary"
+                  style={{
+                    color: '#dc2626',
+                    borderColor: '#fca5a5',
+                    background: '#fff1f2',
+                    fontWeight: 700
+                  }}
+                >
+                  <Trash2 size={15} />
+                  Delete Account
+                </button>
+              ) : (
+                <div
+                  style={{
+                    padding: '12px',
+                    borderRadius: '10px',
+                    background: '#fef2f2',
+                    border: '1px solid #fca5a5',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px'
+                  }}
+                >
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#991b1b' }}>
+                    Permanently delete @{user.handle}?
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#7f1d1d', lineHeight: 1.4 }}>
+                    This will permanently delete your account, profile, wallet balance, and uploaded posts. This action cannot be undone.
+                  </div>
+                  {deleteAccountError && (
+                    <div style={{ fontSize: '12px', color: '#dc2626', fontWeight: 600 }}>
+                      {deleteAccountError}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      disabled={isDeletingAccount}
+                      onClick={() => {
+                        setShowDeleteAccountConfirm(false);
+                        setDeleteAccountError('');
+                      }}
+                      className="btn-secondary"
+                      style={{ flex: 1, padding: '8px 12px', fontSize: '12px' }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeletingAccount}
+                      onClick={async () => {
+                        setIsDeletingAccount(true);
+                        setDeleteAccountError('');
+                        try {
+                          await deleteAccount();
+                          setShowDeleteAccountConfirm(false);
+                          setShowSettingsModal(false);
+                        } catch (err: any) {
+                          setDeleteAccountError(err?.message || 'Failed to delete account. Please try again.');
+                        } finally {
+                          setIsDeletingAccount(false);
+                        }
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: '8px 12px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: '#dc2626',
+                        color: '#ffffff',
+                        cursor: isDeletingAccount ? 'not-allowed' : 'pointer',
+                        opacity: isDeletingAccount ? 0.7 : 1
+                      }}
+                    >
+                      {isDeletingAccount ? 'Deleting...' : 'Confirm Delete'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

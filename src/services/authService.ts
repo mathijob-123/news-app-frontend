@@ -615,5 +615,57 @@ export const authService = {
       throw new Error(data.error || 'Failed to reset password');
     }
     return data;
+  },
+
+  // 11. Permanently Delete Current User Account
+  async deleteAccount(userId: string, token?: string | null): Promise<{ success: boolean; message?: string }> {
+    const removeLocalCachedAccount = () => {
+      try {
+        const remaining = getLocalAccounts().filter((a) => a.user.id !== userId);
+        localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(remaining));
+      } catch {}
+    };
+
+    if (token && !token.startsWith('local_')) {
+      const res = await fetch(`${API_BASE}/auth/account`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const data = await parseResponseJson(res);
+      if (res.ok && data.success) {
+        removeLocalCachedAccount();
+        return data;
+      }
+      if (res.status === 401 || res.status === 400 || res.status === 403) {
+        throw new Error(data.error || 'Failed to delete account');
+      }
+      // Fallback to direct Supabase REST deletion only if backend had a transient 5xx error
+    }
+
+    const encodedId = encodeURIComponent(userId);
+    const cleanupTables = [
+      `wallets?user_id=eq.${encodedId}`,
+      `news_posts?user_id=eq.${encodedId}`,
+      `news_creators?user_id=eq.${encodedId}`,
+      `video_posts?creator_id=eq.${encodedId}`
+    ];
+    for (const endpoint of cleanupTables) {
+      try {
+        await fetchSupabaseRest(endpoint, { method: 'DELETE' });
+      } catch {}
+    }
+    try {
+      await fetchSupabaseRest(`users?id=eq.${encodedId}`, { method: 'DELETE' });
+    } catch (restErr) {
+      if (!token || !token.startsWith('local_')) {
+        throw restErr;
+      }
+    }
+
+    removeLocalCachedAccount();
+    return { success: true, message: 'Account deleted permanently.' };
   }
 };

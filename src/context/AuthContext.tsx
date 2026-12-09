@@ -16,6 +16,7 @@ interface AuthContextType {
   loginWithGoogle: (credential: string, role?: 'user' | 'creator') => Promise<AuthResponse>;
   loginAdmin: (payload: LoginPayload) => Promise<AuthResponse>;
   logout: () => void;
+  deleteAccount: () => Promise<void>;
   updateUser: (updated: Partial<User>) => void;
   refreshUser: () => Promise<void>;
   completeOnboarding: (data: {
@@ -177,6 +178,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearSession();
   };
 
+  const deleteAccount = async () => {
+    if (!user?.id) {
+      clearSession();
+      return;
+    }
+    await authService.deleteAccount(user.id, token);
+    clearSession();
+    try {
+      localStorage.removeItem('lp_user_v5_zero_mock');
+      localStorage.removeItem('lp_transactions_v5_zero_mock');
+      localStorage.removeItem('lp_user_notifications_v1');
+      localStorage.removeItem('spotlight_liked_posts_v1');
+      localStorage.removeItem('spotlight_saved_posts_v1');
+    } catch {}
+  };
+
   const updateUser = (updated: Partial<User>) => {
     if (!user) return;
     const merged = { ...user, ...updated };
@@ -250,6 +267,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithGoogle,
         loginAdmin,
         logout,
+        deleteAccount,
         updateUser,
         refreshUser,
         completeOnboarding
