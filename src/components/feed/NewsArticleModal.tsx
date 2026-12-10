@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   MapPin,
@@ -12,6 +12,10 @@ import {
   ExternalLink
 } from 'lucide-react';
 import type { PublicNewsPost } from '../../types/newsFeed';
+import {
+  classifyVideoFailure,
+  reportVideoPlaybackError
+} from '../../services/videoPlaybackMonitor';
 
 interface NewsArticleModalProps {
   article: PublicNewsPost;
@@ -56,6 +60,25 @@ export const NewsArticleModal: React.FC<NewsArticleModalProps> = ({
   onRecordView,
   onClose
 }) => {
+  const [videoFailed, setVideoFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const networkRetriedRef = useRef(false);
+
+  useEffect(() => {
+    setVideoFailed(false);
+    networkRetriedRef.current = false;
+    return () => {
+      const v = videoRef.current;
+      if (v) {
+        try {
+          v.pause();
+          v.removeAttribute('src');
+          v.load();
+        } catch {}
+      }
+    };
+  }, [article.id, article.videoUrl]);
+
   useEffect(() => {
     let active = true;
     onRecordView(article.id)
@@ -226,34 +249,59 @@ export const NewsArticleModal: React.FC<NewsArticleModalProps> = ({
         </div>
 
         {/* Media (Video or Thumbnail) */}
-        <div style={{ background: '#10152E', position: 'relative' }}>
-          {article.videoUrl ? (
-            <video
-              src={article.videoUrl}
-              poster={article.thumbnail}
-              controls
-              playsInline
-              style={{
-                width: '100%',
-                maxHeight: '340px',
-                objectFit: 'contain',
-                display: 'block',
-                background: '#000'
-              }}
-            />
-          ) : (
-            <img
-              src={article.thumbnail}
-              alt={article.headline}
-              style={{
-                width: '100%',
-                maxHeight: '320px',
-                objectFit: 'cover',
-                display: 'block'
-              }}
-            />
-          )}
-        </div>
+        {(article.videoUrl && !videoFailed) || article.thumbnail ? (
+          <div style={{ background: '#10152E', position: 'relative' }}>
+            {article.videoUrl && !videoFailed ? (
+              <video
+                ref={videoRef}
+                src={article.videoUrl}
+                poster={article.thumbnail}
+                controls
+                playsInline
+                onError={(e) => {
+                  const classified = classifyVideoFailure(e.currentTarget, article.videoUrl || '');
+                  if (classified.shouldIgnore) return;
+                  if (classified.errorType === 'network_failure' && !networkRetriedRef.current) {
+                    networkRetriedRef.current = true;
+                    try {
+                      e.currentTarget.load();
+                    } catch {}
+                    return;
+                  }
+                  setVideoFailed(true);
+                  reportVideoPlaybackError({
+                    videoId: article.id,
+                    section: 'News',
+                    mediaUrl: article.videoUrl || '',
+                    errorType: classified.errorType,
+                    errorMessage: classified.errorMessage,
+                    ownerId: article.creatorId || undefined,
+                    ownerName: article.publisherName || article.newsSource || undefined,
+                    headline: article.headline
+                  });
+                }}
+                style={{
+                  width: '100%',
+                  maxHeight: '340px',
+                  objectFit: 'contain',
+                  display: 'block',
+                  background: '#000'
+                }}
+              />
+            ) : article.thumbnail ? (
+              <img
+                src={article.thumbnail}
+                alt={article.headline}
+                style={{
+                  width: '100%',
+                  maxHeight: '320px',
+                  objectFit: 'cover',
+                  display: 'block'
+                }}
+              />
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Article Body */}
         <div style={{ padding: '18px 18px 28px' }}>

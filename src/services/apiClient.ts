@@ -18,6 +18,7 @@ import type {
   Transaction
 } from '../types';
 import { API_BASE } from './apiConfig';
+import type { VideoPlaybackErrorReport } from './videoPlaybackMonitor';
 import { getLikedPostIds, getSavedPostIds, saveCommentsForPost } from './storageService';
 import { getHubIdentifier, normalizeLocationId } from './geoService';
 
@@ -1491,6 +1492,46 @@ export const apiClient = {
     });
     const data = await res.json();
     return data;
+  },
+
+  async getAdminVideoErrors(
+    status: 'open' | 'resolved' | 'removed' | 'all' = 'all'
+  ): Promise<{ reports: VideoPlaybackErrorReport[]; openCount: number }> {
+    const token = getAuthToken();
+    const res = await fetch(
+      `${API_BASE}/admin/video-errors?status=${encodeURIComponent(status)}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      }
+    );
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to load video playback error reports');
+    }
+    return {
+      reports: Array.isArray(data.data) ? data.data : [],
+      openCount: Number(data.openCount) || 0
+    };
+  },
+
+  async updateAdminVideoError(
+    reportId: string,
+    action: 'restore' | 'remove' | 'dismiss'
+  ): Promise<VideoPlaybackErrorReport[]> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/admin/video-errors/${encodeURIComponent(reportId)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify({ action })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to update video error report');
+    }
+    return Array.isArray(data.data) ? data.data : [];
   }
 };
 

@@ -69,6 +69,7 @@ import {
 } from '../../services/storageService';
 import { PRESET_LOCATIONS } from '../../services/geoService';
 import { apiClient } from '../../services/apiClient';
+import type { VideoPlaybackErrorReport } from '../../services/videoPlaybackMonitor';
 import { AdvertisementManager } from './AdvertisementManager';
 import { AppSettingsManager } from './AppSettingsManager';
 import { CopyrightManager } from './CopyrightManager';
@@ -159,6 +160,48 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [pendingCopyrightCount, setPendingCopyrightCount] = useState<number>(0);
   const [marketplaceStats, setMarketplaceStats] = useState<MarketplaceStats | null>(null);
   const [pendingMarketplaceReportsCount, setPendingMarketplaceReportsCount] = useState<number>(0);
+  const [videoErrorReports, setVideoErrorReports] = useState<VideoPlaybackErrorReport[]>([]);
+  const [openVideoErrorCount, setOpenVideoErrorCount] = useState<number>(0);
+  const [videoErrorFilter, setVideoErrorFilter] = useState<'open' | 'resolved' | 'removed' | 'all'>('open');
+  const [loadingVideoErrors, setLoadingVideoErrors] = useState<boolean>(false);
+  const [updatingVideoErrorId, setUpdatingVideoErrorId] = useState<string | null>(null);
+
+  const loadVideoErrorReports = React.useCallback(
+    async (filterVal: 'open' | 'resolved' | 'removed' | 'all' = videoErrorFilter) => {
+      setLoadingVideoErrors(true);
+      try {
+        const res = await apiClient.getAdminVideoErrors(filterVal);
+        setVideoErrorReports(res.reports || []);
+        setOpenVideoErrorCount(res.openCount || 0);
+      } catch {
+        // Keep existing state silently if unauthenticated in offline preview
+      } finally {
+        setLoadingVideoErrors(false);
+      }
+    },
+    [videoErrorFilter]
+  );
+
+  const handleAdminVideoErrorAction = async (
+    reportId: string,
+    action: 'restore' | 'remove' | 'dismiss'
+  ) => {
+    setUpdatingVideoErrorId(reportId);
+    try {
+      const updated = await apiClient.updateAdminVideoError(reportId, action);
+      setOpenVideoErrorCount(updated.filter((r) => r.status === 'open').length);
+      setVideoErrorReports(
+        videoErrorFilter === 'all' ? updated : updated.filter((r) => r.status === videoErrorFilter)
+      );
+      if (action === 'remove') {
+        onRefreshData();
+      }
+    } catch (err) {
+      console.warn('Video error action notice:', err);
+    } finally {
+      setUpdatingVideoErrorId(null);
+    }
+  };
 
   React.useEffect(() => {
     apiClient.getCopyrightReports('pending').then((reps) => {
@@ -172,7 +215,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     marketplaceAdminService.getReports({ status: 'new' }).then((reps) => {
       if (reps) setPendingMarketplaceReportsCount(reps.length);
     }).catch(() => {});
-  }, [activeTab]);
+
+    loadVideoErrorReports(videoErrorFilter);
+  }, [activeTab, loadVideoErrorReports, videoErrorFilter]);
 
   // Sync activeTab when simulatedRole changes if current tab is not permitted
   const isTabAllowed = (tab: AdminTab, role: AdminRoleType): boolean => {
@@ -1189,6 +1234,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             >
               <BarChart3 size={16} />
               <span>Statistical Dashboard</span>
+              {openVideoErrorCount > 0 && (
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    padding: '1px 6px',
+                    borderRadius: '10px'
+                  }}
+                  title={`${openVideoErrorCount} video playback failure report(s)`}
+                >
+                  {openVideoErrorCount}
+                </span>
+              )}
             </button>
           )}
 
@@ -2870,6 +2930,284 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             {/* LocalPlus Marketplace Telemetry (Requirement 9) */}
             <div style={{ marginTop: '12px' }}>
               <MarketplaceAnalyticsView stats={marketplaceStats} />
+            </div>
+
+            {/* Admin-Only Video Playback Error Monitoring Panel */}
+            <div
+              id="admin-video-errors-panel"
+              style={{
+                marginTop: '12px',
+                background: '#ffffff',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: '14px',
+                padding: '20px',
+                boxShadow: 'var(--shadow-sm)'
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                  marginBottom: '14px'
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <AlertTriangle size={18} color="#dc2626" />
+                    <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                      Video Playback Error Reports (Admin Only)
+                    </h3>
+                    {openVideoErrorCount > 0 && (
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          background: '#fee2e2',
+                          color: '#dc2626',
+                          padding: '2px 8px',
+                          borderRadius: '999px'
+                        }}
+                      >
+                        {openVideoErrorCount} Open
+                      </span>
+                    )}
+                  </div>
+                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
+                    Silent playback failure telemetry from Reels &amp; News players. Failed videos are temporarily skipped for viewers without showing errors.
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {(['open', 'resolved', 'removed', 'all'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setVideoErrorFilter(st)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '999px',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        textTransform: 'capitalize',
+                        border: videoErrorFilter === st ? 'none' : '1px solid var(--border-subtle)',
+                        background: videoErrorFilter === st ? '#0f172a' : '#f8fafc',
+                        color: videoErrorFilter === st ? '#ffffff' : 'var(--text-secondary)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => loadVideoErrorReports(videoErrorFilter)}
+                    disabled={loadingVideoErrors}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border-subtle)',
+                      background: '#ffffff',
+                      color: 'var(--text-primary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <RefreshCw size={13} />
+                    <span>{loadingVideoErrors ? 'Refreshing...' : 'Refresh'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {videoErrorReports.length === 0 ? (
+                <div
+                  style={{
+                    textAlign: 'center',
+                    padding: '28px 16px',
+                    background: '#f8fafc',
+                    borderRadius: '10px',
+                    border: '1px dashed var(--border-subtle)'
+                  }}
+                >
+                  <CheckCircle2 size={24} color="#059669" style={{ margin: '0 auto 6px' }} />
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    No {videoErrorFilter === 'all' ? '' : `${videoErrorFilter} `}video playback errors reported
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {videoErrorReports.map((rep) => (
+                    <div
+                      key={rep.id}
+                      style={{
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '10px',
+                        padding: '12px 14px',
+                        background: rep.status === 'open' ? '#fffbfb' : '#f8fafc',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              background: rep.section === 'Reels' ? '#fff7ed' : '#eff6ff',
+                              color: rep.section === 'Reels' ? '#ea580c' : '#2563eb'
+                            }}
+                          >
+                            {rep.section}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              background: '#fee2e2',
+                              color: '#b91c1c'
+                            }}
+                          >
+                            {rep.errorType}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              background:
+                                rep.status === 'open'
+                                  ? '#fef3c7'
+                                  : rep.status === 'removed'
+                                    ? '#f1f5f9'
+                                    : '#dcfce7',
+                              color:
+                                rep.status === 'open'
+                                  ? '#92400e'
+                                  : rep.status === 'removed'
+                                    ? '#475569'
+                                    : '#166534'
+                            }}
+                          >
+                            {rep.status.toUpperCase()} {rep.occurrences > 1 ? `(${rep.occurrences}x)` : ''}
+                          </span>
+                        </div>
+                        <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>
+                          {new Date(rep.lastTimestamp || rep.timestamp).toLocaleString()}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {rep.headline || 'Untitled Video'} <span style={{ fontWeight: 500, fontSize: '11.5px', color: 'var(--text-tertiary)' }}>({rep.videoId})</span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                        <span>
+                          <strong>Owner:</strong> {rep.ownerName || 'Unknown'}{' '}
+                          {rep.ownerHandle ? `(@${rep.ownerHandle})` : ''}{' '}
+                          {rep.ownerId ? `[${rep.ownerId}]` : ''}
+                        </span>
+                        {rep.userId && (
+                          <span>
+                            <strong>Viewer User ID:</strong> {rep.userId}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ fontSize: '11.5px', color: '#475569', wordBreak: 'break-all' }}>
+                        <strong>Detail:</strong> {rep.errorMessage || 'Playback error'}
+                        {rep.mediaUrl && (
+                          <>
+                            {' • '}
+                            <a
+                              href={rep.mediaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ color: 'var(--brand-primary)', fontWeight: 600 }}
+                            >
+                              Inspect Media URL
+                            </a>
+                          </>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '2px' }}>
+                        {rep.status !== 'resolved' && (
+                          <button
+                            type="button"
+                            disabled={updatingVideoErrorId === rep.id}
+                            onClick={() => handleAdminVideoErrorAction(rep.id, 'restore')}
+                            style={{
+                              padding: '5px 11px',
+                              borderRadius: '7px',
+                              border: '1px solid #bbf7d0',
+                              background: '#f0fdf4',
+                              color: '#15803d',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Restore / Mark Resolved
+                          </button>
+                        )}
+                        {rep.status !== 'removed' && (
+                          <button
+                            type="button"
+                            disabled={updatingVideoErrorId === rep.id}
+                            onClick={() => {
+                              if (window.confirm(`Remove broken video "${rep.headline || rep.videoId}" from the platform?`)) {
+                                handleAdminVideoErrorAction(rep.id, 'remove');
+                              }
+                            }}
+                            style={{
+                              padding: '5px 11px',
+                              borderRadius: '7px',
+                              border: '1px solid #fecdd3',
+                              background: '#fff1f2',
+                              color: '#be123c',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Remove Video
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={updatingVideoErrorId === rep.id}
+                          onClick={() => handleAdminVideoErrorAction(rep.id, 'dismiss')}
+                          style={{
+                            padding: '5px 11px',
+                            borderRadius: '7px',
+                            border: '1px solid #e2e8f0',
+                            background: '#ffffff',
+                            color: '#64748b',
+                            fontSize: '11.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Dismiss Log
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

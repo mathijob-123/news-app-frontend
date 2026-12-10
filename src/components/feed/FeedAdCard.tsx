@@ -1,6 +1,10 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { ExternalLink, Megaphone, Volume2, VolumeX, Sparkles, CheckCircle2 } from 'lucide-react';
 import type { Advertisement } from '../../types';
+import {
+  classifyVideoFailure,
+  reportVideoPlaybackError
+} from '../../services/videoPlaybackMonitor';
 
 interface FeedAdCardProps {
   ad: Advertisement;
@@ -15,9 +19,32 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
 }) => {
   const [isMuted, setIsMuted] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hasTrackedImpression = useRef(false);
+  const failureReportedRef = useRef(false);
+
+  const handleAdVideoFailure = (errorType: ReturnType<typeof classifyVideoFailure>['errorType'], errorMessage: string) => {
+    setAutoplayBlocked(false);
+    setVideoFailed(true);
+    if (failureReportedRef.current) return;
+    failureReportedRef.current = true;
+    reportVideoPlaybackError({
+      videoId: ad.id,
+      section: 'News',
+      mediaUrl: ad.mediaUrl || '',
+      errorType,
+      errorMessage,
+      ownerName: ad.advertiserName,
+      headline: ad.title
+    });
+  };
+
+  useEffect(() => {
+    setVideoFailed(false);
+    failureReportedRef.current = false;
+  }, [ad.id, ad.mediaUrl]);
 
   // IntersectionObserver to auto-play when 50% in view, pause when scrolled away, and track impressions
   useEffect(() => {
@@ -44,8 +71,14 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
                   );
                 })
                 .catch((err) => {
-                  if (err?.name !== 'AbortError' && !isMuted) {
-                    setAutoplayBlocked(true);
+                  if (err?.name === 'AbortError') return;
+                  if (err?.name === 'NotAllowedError') {
+                    if (!isMuted) setAutoplayBlocked(true);
+                    return;
+                  }
+                  const c = classifyVideoFailure(videoRef.current, ad.mediaUrl || '', err);
+                  if (!c.shouldIgnore) {
+                    handleAdVideoFailure(c.errorType, c.errorMessage);
                   }
                 });
             }
@@ -348,6 +381,7 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
       </div>
 
       {/* 2. Ad Media Player or Image */}
+      {!(ad.adType === 'video' && videoFailed && !ad.thumbnailUrl) && (
       <div
         onClick={handleClick}
         style={{
@@ -362,7 +396,7 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
           cursor: ad.targetUrl ? 'pointer' : 'default'
         }}
       >
-        {ad.adType === 'video' ? (
+        {ad.adType === 'video' && !videoFailed ? (
           <>
             <video
               ref={videoRef}
@@ -371,6 +405,12 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
               playsInline
               loop
               muted={isMuted}
+              onError={(e) => {
+                const c = classifyVideoFailure(e.currentTarget, ad.mediaUrl || '');
+                if (!c.shouldIgnore) {
+                  handleAdVideoFailure(c.errorType, c.errorMessage);
+                }
+              }}
               style={{
                 width: '100%',
                 maxHeight: '460px',
@@ -446,7 +486,7 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
               style={{
                 position: 'absolute',
                 inset: '-15px',
-                backgroundImage: `url(${ad.mediaUrl})`,
+                backgroundImage: `url(${ad.adType === 'video' ? ad.thumbnailUrl : ad.mediaUrl})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
                 filter: 'blur(24px) brightness(0.4)',
@@ -456,7 +496,7 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
               }}
             />
             <img
-              src={ad.mediaUrl}
+              src={ad.adType === 'video' ? ad.thumbnailUrl || undefined : ad.mediaUrl}
               alt={ad.title}
               style={{
                 position: 'relative',
@@ -472,6 +512,7 @@ export const FeedAdCard: React.FC<FeedAdCardProps> = ({
           </>
         )}
       </div>
+      )}
 
       {/* 3. Ad Content & Action Bar */}
       <div style={{ padding: '12px 14px' }}>

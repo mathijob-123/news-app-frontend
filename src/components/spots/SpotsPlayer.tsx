@@ -17,12 +17,18 @@ import {
   Camera,
   Loader2,
   RotateCw,
-  AlertCircle,
   ArrowLeft
 } from 'lucide-react';
 import type { VideoPost, User, LocationCoordinates } from '../../types';
 import { isWatchQualified } from '../../services/monetizationEngine';
 import { recordQualifiedView, isCrypticHash, getCleanHeadline } from '../../services/storageService';
+import {
+  classifyVideoFailure,
+  clearSessionFailedVideos,
+  getSessionFailedVideoIds,
+  reportVideoPlaybackError,
+  type VideoErrorType
+} from '../../services/videoPlaybackMonitor';
 import { CommentsDrawer } from './CommentsDrawer';
 
 interface SpotsPlayerProps {
@@ -56,6 +62,7 @@ interface ReelCardProps {
   onToggleMute: () => void;
   onAutoMuted?: () => void;
   onActiveReady?: () => void;
+  onVideoFailed?: (post: VideoPost, errorType: VideoErrorType, errorMessage: string) => void;
   onSkipNext?: () => void;
   currentUser: User;
   activeLocation?: LocationCoordinates;
@@ -73,21 +80,8 @@ interface ReelCardProps {
   isSwipingRef?: React.MutableRefObject<boolean>;
 }
 
-const VERIFIED_CDN_VIDEOS = [
-  'https://pub-5051362230a34232ba4afb2cf7ac345c.r2.dev/videos/1790055069322_p0l98f.mp4',
-  'https://pub-5051362230a34232ba4afb2cf7ac345c.r2.dev/videos/1789997093458_sk5cm0.mp4',
-  'https://pub-5051362230a34232ba4afb2cf7ac345c.r2.dev/videos/1789996953775_f7x7uj.mp4',
-  'https://pub-5051362230a34232ba4afb2cf7ac345c.r2.dev/videos/1789995126975_l0csk7.mp4'
-];
-
-const resolveVideoSrc = (rawUrl?: string, index: number = 0) => {
-  if (
-    !rawUrl ||
-    rawUrl.includes('commondatastorage.googleapis.com')
-  ) {
-    return VERIFIED_CDN_VIDEOS[index % VERIFIED_CDN_VIDEOS.length];
-  }
-  return rawUrl;
+const resolveVideoSrc = (rawUrl?: string) => {
+  return (rawUrl || '').trim();
 };
 
 const ReelCard: React.FC<ReelCardProps> = ({
@@ -101,6 +95,7 @@ const ReelCard: React.FC<ReelCardProps> = ({
   onToggleMute,
   onAutoMuted,
   onActiveReady,
+  onVideoFailed,
   onSkipNext,
   currentUser,
   activeLocation,
@@ -122,15 +117,13 @@ const ReelCard: React.FC<ReelCardProps> = ({
   const [isBuffering, setIsBuffering] = useState(false);
   const [hasFirstFrame, setHasFirstFrame] = useState(false);
   const [isEnded, setIsEnded] = useState(false);
-  const [hasPlaybackError, setHasPlaybackError] = useState(false);
-  const [playbackErrorDetail, setPlaybackErrorDetail] = useState<'format' | 'network' | null>(null);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [isQualifiedView, setIsQualifiedView] = useState(false);
 
   const videoSrc = useMemo(() => {
-    return resolveVideoSrc(post.mediaUrl, index);
-  }, [post.mediaUrl, index]);
+    return resolveVideoSrc(post.mediaUrl);
+  }, [post.mediaUrl]);
 
   const creatorAvatarUrl = useMemo(() => {
     return (
@@ -148,7 +141,10 @@ const ReelCard: React.FC<ReelCardProps> = ({
   const prevSrcRef = useRef<string>(videoSrc);
   const watchedReportedRef = useRef(false);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const networkRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stallRetriedRef = useRef(false);
+  const networkRetriedRef = useRef(false);
+  const failureDispatchedRef = useRef(false);
   const isBufferingRef = useRef(false);
   const isActiveRef = useRef(isActive);
   isActiveRef.current = isActive;
@@ -162,6 +158,10 @@ const ReelCard: React.FC<ReelCardProps> = ({
   onAutoMutedRef.current = onAutoMuted;
   const onActiveReadyRef = useRef(onActiveReady);
   onActiveReadyRef.current = onActiveReady;
+  const onVideoFailedRef = useRef(onVideoFailed);
+  onVideoFailedRef.current = onVideoFailed;
+  const postRef = useRef(post);
+  postRef.current = post;
 
   const scheduleBufferingIndicator = useCallback(() => {
     if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
@@ -187,26 +187,54 @@ const ReelCard: React.FC<ReelCardProps> = ({
     setIsBuffering(false);
   }, []);
 
+  const triggerSilentFailure = useCallback(
+    (errorType: VideoErrorType, errorMessage: string) => {
+      if (failureDispatchedRef.current) return;
+      failureDispatchedRef.current = true;
+      if (networkRetryTimerRef.current) {
+        clearTimeout(networkRetryTimerRef.current);
+        networkRetryTimerRef.current = null;
+      }
+      clearBufferingIndicator();
+      onVideoFailedRef.current?.(postRef.current, errorType, errorMessage);
+    },
+    [clearBufferingIndicator]
+  );
+
   useEffect(() => {
     return () => {
       if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
+      if (networkRetryTimerRef.current) clearTimeout(networkRetryTimerRef.current);
+      const video = videoRef.current;
+      if (video) {
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          // Ignore unmount cleanup errors
+        }
+      }
     };
   }, []);
 
   useEffect(() => {
     watchedReportedRef.current = false;
+    failureDispatchedRef.current = false;
+    networkRetriedRef.current = false;
+    stallRetriedRef.current = false;
   }, [post.id]);
 
-  // Reset error state and reload element cleanly if the underlying videoSrc changes
+  // Reset retry state and reload element cleanly if the underlying videoSrc changes
   useEffect(() => {
     if (prevSrcRef.current !== videoSrc) {
       prevSrcRef.current = videoSrc;
       stallRetriedRef.current = false;
-      setHasPlaybackError(false);
-      setPlaybackErrorDetail(null);
+      networkRetriedRef.current = false;
+      failureDispatchedRef.current = false;
       setHasFirstFrame(false);
       setIsEnded(false);
-      if (videoRef.current) {
+      if (videoRef.current && videoSrc) {
         try {
           videoRef.current.load();
         } catch {
@@ -216,9 +244,20 @@ const ReelCard: React.FC<ReelCardProps> = ({
     }
   }, [videoSrc]);
 
+  // Immediately skip reels whose media URL is missing
+  useEffect(() => {
+    if (isActive && !isPaused && !videoSrc) {
+      triggerSilentFailure('missing_media_url', 'Video reel has no playable media URL');
+    }
+  }, [isActive, isPaused, videoSrc, triggerSilentFailure]);
+
   const attemptPlay = useCallback(() => {
     const video = videoRef.current;
     if (!video || !isActiveRef.current || isPausedRef.current) return;
+    if (!videoSrc) {
+      triggerSilentFailure('missing_media_url', 'Video reel has no playable media URL');
+      return;
+    }
 
     video.volume = 1;
     video.muted = isMutedRef.current;
@@ -229,26 +268,30 @@ const ReelCard: React.FC<ReelCardProps> = ({
           setIsPlaying(true);
           setAutoplayBlocked(false);
           clearBufferingIndicator();
-          setHasPlaybackError(false);
           if (video.readyState >= 2) {
             setHasFirstFrame(true);
           }
           onActiveReadyRef.current?.();
         })
         .catch((err) => {
-          // Ignore transient AbortError when source swaps or rapid scroll occurs
+          const classified = classifyVideoFailure(videoRef.current, videoSrc, err);
           if (err?.name === 'AbortError') {
             return;
           }
-          console.warn('[SpotsPlayer ReelCard Autoplay Notice]:', err);
           setIsPlaying(false);
           clearBufferingIndicator();
-          if (!isMutedRef.current && isActiveRef.current && !isPausedRef.current) {
-            setAutoplayBlocked(true);
+          if (err?.name === 'NotAllowedError') {
+            if (!isMutedRef.current && isActiveRef.current && !isPausedRef.current) {
+              setAutoplayBlocked(true);
+            }
+            return;
+          }
+          if (!classified.shouldIgnore) {
+            triggerSilentFailure(classified.errorType, classified.errorMessage);
           }
         });
     }
-  }, [clearBufferingIndicator]);
+  }, [clearBufferingIndicator, videoSrc, triggerSilentFailure]);
 
   // Handle Play/Pause when entering or leaving active view or when paused by modal
   useEffect(() => {
@@ -303,10 +346,11 @@ const ReelCard: React.FC<ReelCardProps> = ({
     }
   }, [isActive, isPaused, videoSrc, attemptPlay, scheduleBufferingIndicator, clearBufferingIndicator]);
 
-  // Watchdog: if an active video stalls > 6s on mobile without advancing, retry connection once automatically
+  // Watchdog: if an active video stalls > 5s without advancing, retry once silently; if still stalled, skip silently
   useEffect(() => {
-    if (!isActive || isPaused || isPlaying || isEnded || hasPlaybackError) return;
+    if (!isActive || isPaused || isPlaying || isEnded || !videoSrc) return;
 
+    let followUpTimer: ReturnType<typeof setTimeout> | null = null;
     const timer = setTimeout(() => {
       const video = videoRef.current;
       if (!video || !isActiveRef.current || isPausedRef.current) return;
@@ -318,18 +362,33 @@ const ReelCard: React.FC<ReelCardProps> = ({
         } catch {
           // ignore
         }
+        followUpTimer = setTimeout(() => {
+          const v2 = videoRef.current;
+          if (!v2 || !isActiveRef.current || isPausedRef.current) return;
+          if (v2.readyState < 2) {
+            const classified = v2.error
+              ? classifyVideoFailure(v2, videoSrc)
+              : { shouldIgnore: false, errorType: 'stall_or_timeout' as VideoErrorType, errorMessage: 'Video stalled or timed out while buffering' };
+            if (!classified.shouldIgnore) {
+              triggerSilentFailure(classified.errorType, classified.errorMessage);
+            }
+          }
+        }, 4500);
       } else if (video.readyState < 2 && stallRetriedRef.current) {
-        clearBufferingIndicator();
-        if (video.error) {
-          const isFormatErr = video.error.code === 3 || video.error.code === 4 || /\.mov(\?|$)/i.test(videoSrc);
-          setPlaybackErrorDetail(isFormatErr ? 'format' : 'network');
-          setHasPlaybackError(true);
+        const classified = video.error
+          ? classifyVideoFailure(video, videoSrc)
+          : { shouldIgnore: false, errorType: 'stall_or_timeout' as VideoErrorType, errorMessage: 'Video stalled or timed out while buffering' };
+        if (!classified.shouldIgnore) {
+          triggerSilentFailure(classified.errorType, classified.errorMessage);
         }
       }
-    }, 6000);
+    }, 5000);
 
-    return () => clearTimeout(timer);
-  }, [isActive, isPaused, isPlaying, isEnded, hasPlaybackError, attemptPlay, clearBufferingIndicator]);
+    return () => {
+      clearTimeout(timer);
+      if (followUpTimer) clearTimeout(followUpTimer);
+    };
+  }, [isActive, isPaused, isPlaying, isEnded, videoSrc, attemptPlay, triggerSilentFailure]);
 
   // Listen for global pause-all-videos broadcast (e.g. when CreateModal opens)
   useEffect(() => {
@@ -552,7 +611,6 @@ const ReelCard: React.FC<ReelCardProps> = ({
               setIsPlaying(true);
               clearBufferingIndicator();
               setIsEnded(false);
-              setHasPlaybackError(false);
             }}
             onPause={() => setIsPlaying(false)}
             onPlaying={() => {
@@ -560,7 +618,6 @@ const ReelCard: React.FC<ReelCardProps> = ({
               setHasFirstFrame(true);
               clearBufferingIndicator();
               setIsEnded(false);
-              setHasPlaybackError(false);
               onActiveReadyRef.current?.();
             }}
             onWaiting={() => scheduleBufferingIndicator()}
@@ -584,11 +641,29 @@ const ReelCard: React.FC<ReelCardProps> = ({
             }}
             onTimeUpdate={handleTimeUpdate}
             onError={(e) => {
-              const errCode = e.currentTarget.error?.code;
-              const isFormatErr = errCode === 3 || errCode === 4 || /\.mov(\?|$)/i.test(videoSrc);
-              setPlaybackErrorDetail(isFormatErr ? 'format' : 'network');
-              setHasPlaybackError(true);
-              clearBufferingIndicator();
+              const classified = classifyVideoFailure(e.currentTarget, videoSrc);
+              if (classified.shouldIgnore) return;
+
+              if (
+                classified.errorType === 'network_failure' &&
+                !networkRetriedRef.current &&
+                isActiveRef.current
+              ) {
+                networkRetriedRef.current = true;
+                networkRetryTimerRef.current = setTimeout(() => {
+                  const v = videoRef.current;
+                  if (!v || !isActiveRef.current || isPausedRef.current) return;
+                  try {
+                    v.load();
+                    attemptPlay();
+                  } catch {
+                    triggerSilentFailure(classified.errorType, classified.errorMessage);
+                  }
+                }, 400);
+                return;
+              }
+
+              triggerSilentFailure(classified.errorType, classified.errorMessage);
             }}
             className="spots-video"
           />
@@ -641,7 +716,7 @@ const ReelCard: React.FC<ReelCardProps> = ({
       )}
 
       {/* Play with Sound prompt when browser blocks unmuted autoplay */}
-      {autoplayBlocked && !isPlaying && !isBuffering && !isEnded && !hasPlaybackError && isActive && (
+      {autoplayBlocked && !isPlaying && !isBuffering && !isEnded && isActive && (
         <button
           type="button"
           onClick={(e) => {
@@ -658,7 +733,12 @@ const ReelCard: React.FC<ReelCardProps> = ({
                 clearBufferingIndicator();
                 onActiveReadyRef.current?.();
               })
-              .catch(() => {});
+              .catch((err) => {
+                const c = classifyVideoFailure(video, videoSrc, err);
+                if (!c.shouldIgnore) {
+                  triggerSilentFailure(c.errorType, c.errorMessage);
+                }
+              });
           }}
           style={{
             position: 'absolute',
@@ -694,7 +774,7 @@ const ReelCard: React.FC<ReelCardProps> = ({
       )}
 
       {/* Replay Option When Video Ends */}
-      {isEnded && isActive && !hasPlaybackError && (
+      {isEnded && isActive && (
         <div className="spots-replay-overlay" onClick={handleReplay}>
           <div className="spots-replay-icon-circle">
             <RotateCw size={26} color="#ffffff" />
@@ -702,130 +782,6 @@ const ReelCard: React.FC<ReelCardProps> = ({
           <span className="spots-replay-text">
             Replay / மீண்டும் பார்க்க
           </span>
-        </div>
-      )}
-
-      {/* Playback Error Notice with Retry */}
-      {hasPlaybackError && isActive && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: 'rgba(9, 9, 11, 0.85)',
-            backdropFilter: 'blur(10px)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 35,
-            padding: '24px',
-            textAlign: 'center'
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '50%',
-              background: 'rgba(234, 88, 12, 0.15)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '14px',
-              border: '1px solid rgba(234, 88, 12, 0.4)'
-            }}
-          >
-            <AlertCircle size={28} color="#ea580c" />
-          </div>
-          <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff', marginBottom: '6px' }}>
-            Video Unavailable
-          </h3>
-          <p style={{ fontSize: '12px', color: '#a1a1aa', maxWidth: '280px', lineHeight: 1.5, marginBottom: '16px' }}>
-            {playbackErrorDetail === 'format'
-              ? 'This clip uses an iPhone HEVC / .MOV format not supported by this browser or WebView. You can open it externally or skip to the next reel.'
-              : 'This reel could not be played. It may still be processing or had a network interruption.'}
-          </p>
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                stallRetriedRef.current = false;
-                setHasPlaybackError(false);
-                setPlaybackErrorDetail(null);
-                scheduleBufferingIndicator();
-                const video = videoRef.current;
-                if (video) {
-                  video.load();
-                  attemptPlay();
-                }
-              }}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '9px 18px',
-                borderRadius: '9999px',
-                background: '#ea580c',
-                color: '#ffffff',
-                fontSize: '12px',
-                fontWeight: 700,
-                border: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              <RotateCw size={14} />
-              <span>Retry Video</span>
-            </button>
-            {playbackErrorDetail === 'format' && (
-              <a
-                href={videoSrc}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '9px 16px',
-                  borderRadius: '9999px',
-                  background: 'rgba(255, 255, 255, 0.14)',
-                  color: '#ffffff',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  border: '1px solid rgba(255, 255, 255, 0.25)',
-                  textDecoration: 'none'
-                }}
-              >
-                <span>Open Player</span>
-              </a>
-            )}
-            {onSkipNext && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSkipNext();
-                }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '9px 16px',
-                  borderRadius: '9999px',
-                  background: 'rgba(255, 255, 255, 0.14)',
-                  color: '#ffffff',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  border: '1px solid rgba(255, 255, 255, 0.25)',
-                  cursor: 'pointer'
-                }}
-              >
-                <span>Next Reel</span>
-              </button>
-            )}
-          </div>
         </div>
       )}
 
@@ -1168,25 +1124,103 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
   const prevLocationKeyRef = useRef<string | undefined>(undefined);
   const autoMutedByPolicyRef = useRef(false);
 
-  // STRICTLY video / reel posts only
+  const [failedVideoIds, setFailedVideoIds] = useState<Set<string>>(() =>
+    getSessionFailedVideoIds('Reels')
+  );
+
+  useEffect(() => {
+    const syncFailed = () => {
+      setFailedVideoIds(getSessionFailedVideoIds('Reels'));
+    };
+    window.addEventListener('lp:video-playback-failed', syncFailed);
+    window.addEventListener('lp:video-playback-failed-cleared', syncFailed);
+    return () => {
+      window.removeEventListener('lp:video-playback-failed', syncFailed);
+      window.removeEventListener('lp:video-playback-failed-cleared', syncFailed);
+    };
+  }, []);
+
+  // STRICTLY playable video / reel posts only (skipping session-failed videos cleanly)
   const videoReels = useMemo(() => {
     return posts.filter((p) => {
+      if (failedVideoIds.has(p.id)) return false;
       if (p.type === 'video') return true;
       if (p.mediaUrl && (p.mediaUrl.endsWith('.mp4') || p.mediaUrl.endsWith('.mov') || p.mediaUrl.endsWith('.webm') || p.mediaUrl.includes('/videos/'))) return true;
       return false;
     });
-  }, [posts]);
+  }, [posts, failedVideoIds]);
   const videoReelsRef = useRef<VideoPost[]>(videoReels);
   videoReelsRef.current = videoReels;
-  const hasInitialPost = !initialPostId || videoReels.some((p) => p.id === initialPostId);
+  const hasInitialPost =
+    !initialPostId ||
+    failedVideoIds.has(initialPostId) ||
+    videoReels.some((p) => p.id === initialPostId);
+
+  const handleVideoFailure = useCallback(
+    (failedPost: VideoPost, errorType: VideoErrorType, errorMessage: string) => {
+      const currentList = videoReelsRef.current;
+      const failedIdx = currentList.findIndex((p) => p.id === failedPost.id);
+      const nextCount = Math.max(0, currentList.length - (failedIdx !== -1 ? 1 : 0));
+
+      reportVideoPlaybackError({
+        videoId: failedPost.id,
+        section: 'Reels',
+        mediaUrl: failedPost.mediaUrl || '',
+        errorType,
+        errorMessage,
+        userId: currentUser?.id,
+        ownerId: failedPost.creatorId,
+        ownerName: failedPost.creatorName,
+        ownerHandle: failedPost.creatorHandle,
+        headline: failedPost.headline
+      });
+
+      setFailedVideoIds((prev) => {
+        if (prev.has(failedPost.id)) return prev;
+        const next = new Set(prev);
+        next.add(failedPost.id);
+        return next;
+      });
+
+      if (failedIdx !== -1 && nextCount > 0) {
+        let targetIdx = activeIndexRef.current;
+        if (failedIdx < activeIndexRef.current) {
+          targetIdx = Math.max(0, activeIndexRef.current - 1);
+        } else if (failedIdx === activeIndexRef.current) {
+          targetIdx = Math.min(activeIndexRef.current, nextCount - 1);
+        }
+        if (targetIdx !== activeIndexRef.current) {
+          setActiveIndex(targetIdx);
+          activeIndexRef.current = targetIdx;
+          if (containerRef.current) {
+            containerRef.current.scrollTo({
+              top: targetIdx * containerRef.current.clientHeight,
+              behavior: 'instant'
+            });
+          }
+        }
+      }
+    },
+    [currentUser?.id]
+  );
+
+  const handleRefreshWithRetry = useCallback(() => {
+    clearSessionFailedVideos('Reels');
+    setFailedVideoIds(new Set());
+    onRefresh?.();
+  }, [onRefresh]);
 
   // Clamp activeIndex if videoReels list shrinks or reloads from server
   useEffect(() => {
     if (videoReels.length > 0 && activeIndex >= videoReels.length) {
-      setActiveIndex(0);
-      activeIndexRef.current = 0;
+      const clampedIdx = Math.max(0, videoReels.length - 1);
+      setActiveIndex(clampedIdx);
+      activeIndexRef.current = clampedIdx;
       if (containerRef.current) {
-        containerRef.current.scrollTo({ top: 0, behavior: 'instant' });
+        containerRef.current.scrollTo({
+          top: clampedIdx * containerRef.current.clientHeight,
+          behavior: 'instant'
+        });
       }
     }
   }, [videoReels.length, activeIndex]);
@@ -1747,7 +1781,7 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
 
             {onRefresh && (
               <button
-                onClick={onRefresh}
+                onClick={handleRefreshWithRetry}
                 disabled={isRefreshing}
                 style={{
                   width: '100%',
@@ -1831,6 +1865,7 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
             onToggleMute={handleToggleMute}
             onAutoMuted={handleAutoMuted}
             onActiveReady={idx === activeIndex ? handleActiveReady : undefined}
+            onVideoFailed={handleVideoFailure}
             onSkipNext={
               idx + 1 < videoReels.length
                 ? () => {
@@ -1858,7 +1893,7 @@ export const SpotsPlayer: React.FC<SpotsPlayerProps> = ({
             onVideoWatched={onVideoWatched}
             isFollowed={!!followedCreators[post.creatorId]}
             onToggleFollow={toggleFollow}
-            onRefresh={onRefresh}
+            onRefresh={onRefresh ? handleRefreshWithRetry : undefined}
             isRefreshing={isRefreshing}
             isSwipingRef={isSwipingRef}
           />

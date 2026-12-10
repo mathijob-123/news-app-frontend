@@ -19,6 +19,11 @@ import {
 import type { VideoPost } from '../../types';
 import { formatDistance } from '../../services/geoService';
 import { isCrypticHash, getCleanHeadline } from '../../services/storageService';
+import {
+  classifyVideoFailure,
+  reportVideoPlaybackError,
+  type VideoErrorType
+} from '../../services/videoPlaybackMonitor';
 
 interface NewsCardProps {
   post: VideoPost;
@@ -61,9 +66,62 @@ export const NewsCard: React.FC<NewsCardProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [showSoundBadge, setShowSoundBadge] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const soundBadgeTimeoutRef = useRef<any>(null);
+  const networkRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const networkRetriedRef = useRef(false);
+  const failureDispatchedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const triggerSilentFailure = (errorType: VideoErrorType, errorMessage: string) => {
+    if (failureDispatchedRef.current) return;
+    failureDispatchedRef.current = true;
+    if (networkRetryTimerRef.current) {
+      clearTimeout(networkRetryTimerRef.current);
+      networkRetryTimerRef.current = null;
+    }
+    if (stallTimerRef.current) {
+      clearTimeout(stallTimerRef.current);
+      stallTimerRef.current = null;
+    }
+    setIsPlaying(false);
+    setAutoplayBlocked(false);
+    setVideoFailed(true);
+    reportVideoPlaybackError({
+      videoId: post.id,
+      section: 'News',
+      mediaUrl: post.mediaUrl || '',
+      errorType,
+      errorMessage,
+      ownerId: post.creatorId,
+      ownerName: post.creatorName,
+      ownerHandle: post.creatorHandle,
+      headline: post.headline
+    });
+  };
+
+  useEffect(() => {
+    setVideoFailed(false);
+    failureDispatchedRef.current = false;
+    networkRetriedRef.current = false;
+    if (post.type === 'video' && !String(post.mediaUrl || '').trim()) {
+      triggerSilentFailure('missing_media_url', 'News video post has no playable media URL');
+    }
+    return () => {
+      if (networkRetryTimerRef.current) clearTimeout(networkRetryTimerRef.current);
+      if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
+      const v = videoRef.current;
+      if (v) {
+        try {
+          v.pause();
+          v.removeAttribute('src');
+          v.load();
+        } catch {}
+      }
+    };
+  }, [post.id, post.mediaUrl, post.type]);
 
   // Sync with global sound changes across feed videos (Instagram behavior)
   useEffect(() => {
@@ -114,8 +172,15 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 .catch((err) => {
                   if (err?.name === 'AbortError') return;
                   setIsPlaying(false);
-                  if (!globalFeedMuted) {
-                    setAutoplayBlocked(true);
+                  if (err?.name === 'NotAllowedError') {
+                    if (!globalFeedMuted) {
+                      setAutoplayBlocked(true);
+                    }
+                    return;
+                  }
+                  const c = classifyVideoFailure(videoRef.current, post.mediaUrl || '', err);
+                  if (!c.shouldIgnore) {
+                    triggerSilentFailure(c.errorType, c.errorMessage);
                   }
                 });
             }
@@ -295,7 +360,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           );
         }
 
-        if (post.mediaUrl) {
+        if (post.mediaUrl && !videoFailed) {
           return (
             <div
               ref={mediaContainerRef}
@@ -334,8 +399,16 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                           setAutoplayBlocked(false);
                         })
                         .catch((err) => {
-                          if (err?.name !== 'AbortError' && !globalFeedMuted) {
-                            setAutoplayBlocked(true);
+                          if (err?.name === 'AbortError') return;
+                          if (err?.name === 'NotAllowedError') {
+                            if (!globalFeedMuted) {
+                              setAutoplayBlocked(true);
+                            }
+                            return;
+                          }
+                          const c = classifyVideoFailure(v, post.mediaUrl || '', err);
+                          if (!c.shouldIgnore) {
+                            triggerSilentFailure(c.errorType, c.errorMessage);
                           }
                         });
                     }
@@ -346,6 +419,26 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   setAutoplayBlocked(false);
                 }}
                 onPause={() => setIsPlaying(false)}
+                onError={(e) => {
+                  const classified = classifyVideoFailure(e.currentTarget, post.mediaUrl || '');
+                  if (classified.shouldIgnore) return;
+
+                  if (classified.errorType === 'network_failure' && !networkRetriedRef.current) {
+                    networkRetriedRef.current = true;
+                    networkRetryTimerRef.current = setTimeout(() => {
+                      const v = videoRef.current;
+                      if (!v) return;
+                      try {
+                        v.load();
+                      } catch {
+                        triggerSilentFailure(classified.errorType, classified.errorMessage);
+                      }
+                    }, 400);
+                    return;
+                  }
+
+                  triggerSilentFailure(classified.errorType, classified.errorMessage);
+                }}
                 className="feed-media-video"
               />
 

@@ -39,6 +39,7 @@ import { FeedAdCard } from './FeedAdCard';
 import { NewsCard } from './NewsCard';
 import { ShareModal } from '../common/ShareModal';
 import { buildNewsSharePayload, SharePayload } from '../../services/shareService';
+import { getSessionFailedVideoIds } from '../../services/videoPlaybackMonitor';
 
 interface NewsFeedPortalProps {
   activeLocation: LocationCoordinates;
@@ -289,6 +290,27 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
     e?.stopPropagation();
     setShareTarget(buildNewsSharePayload(article));
   };
+
+  const [failedNewsVideoIds, setFailedNewsVideoIds] = useState<Set<string>>(() =>
+    getSessionFailedVideoIds('News')
+  );
+
+  useEffect(() => {
+    const syncFailed = () => {
+      setFailedNewsVideoIds(getSessionFailedVideoIds('News'));
+    };
+    window.addEventListener('lp:video-playback-failed', syncFailed);
+    window.addEventListener('lp:video-playback-failed-cleared', syncFailed);
+    return () => {
+      window.removeEventListener('lp:video-playback-failed', syncFailed);
+      window.removeEventListener('lp:video-playback-failed-cleared', syncFailed);
+    };
+  }, []);
+
+  const visibleLegacyFeedPosts = React.useMemo(
+    () => legacyFeedPosts.filter((p) => !failedNewsVideoIds.has(p.id)),
+    [legacyFeedPosts, failedNewsVideoIds]
+  );
 
   const handleViewUpdated = (newsId: string, updatedViews: number) => {
     const updater = (arr: PublicNewsPost[]) =>
@@ -1634,7 +1656,7 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
             </div>
 
             {/* SECTION E: COEXISTING COMMUNITY VIDEO REPORTS (Preserves normal user reels/videos in Feed) */}
-            {legacyFeedPosts.length > 0 && (
+            {visibleLegacyFeedPosts.length > 0 && (
               <div style={{ marginTop: '8px' }}>
                 <div
                   style={{
@@ -1660,7 +1682,7 @@ export const NewsFeedPortal: React.FC<NewsFeedPortalProps> = ({
                     </h3>
                   </div>
                 </div>
-                {legacyFeedPosts.slice(0, 6).map((post) => (
+                {visibleLegacyFeedPosts.slice(0, 6).map((post) => (
                   <NewsCard
                     key={post.id}
                     post={post}
