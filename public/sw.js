@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spotlight360-v4';
+const CACHE_NAME = 'spotlight360-v5';
 const IS_CAPACITOR_LOCALHOST =
   self.location.hostname === 'localhost' && !self.location.port;
 const STATIC_ASSETS = [
@@ -58,7 +58,7 @@ self.addEventListener('fetch', (event) => {
   // Video/audio and byte-range requests must bypass SW so Chromium/WebView native streaming works
   if (
     event.request.headers.has('range') ||
-    /\.(mp4|mov|webm|m4v|m3u8|ts|mp3|aac|ogg)(\?.*)?$/i.test(event.request.url)
+    /\.(mp4|mov|webm|m4v|m3u8|ts|mp3|aac|ogg|apk)(\?.*)?$/i.test(event.request.url)
   ) {
     return;
   }

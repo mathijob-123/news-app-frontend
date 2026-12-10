@@ -212,8 +212,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {!Capacitor.isNativePlatform() && (
           <div style={{ padding: '0 12px', marginTop: 'auto', paddingTop: '16px' }}>
             <a
-              href="/Spotlight360-release.apk"
-              download="Spotlight360-release.apk"
+              href="/Spotlight360-release.apk?v=1.37"
+              download="Spotlight360-v1.37.apk"
               style={{
                 display: 'flex',
                 alignItems: 'center',
