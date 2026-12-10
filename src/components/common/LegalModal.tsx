@@ -251,6 +251,23 @@ export const LegalModal: React.FC<LegalModalProps> = ({
 
               <div>
                 <h4 style={{ margin: '0 0 6px 0', fontSize: '14.5px', fontWeight: 700, color: '#0f172a' }}>
+                  Child Safety Standards &amp; Child Sexual Abuse and Exploitation (CSAE) Policy
+                </h4>
+                <p style={{ margin: '0 0 8px 0', color: '#475569' }}>
+                  Spotlight360 enforces a strict <strong>zero-tolerance policy</strong> against Child Sexual Abuse Material (CSAM) and Child Sexual Abuse and Exploitation (CSAE) in any form. Any creation, uploading, sharing, solicitation, promotion, or distribution of CSAM, CSAE, grooming, or content endangering minors under 18 is strictly prohibited across all posts, video reels (Spots), comments, marketplace listings, and profiles.
+                </p>
+                <p style={{ margin: '0 0 8px 0', color: '#475569' }}>
+                  • <strong>Reporting Procedures:</strong> Users can report inappropriate posts, videos, reels, or user accounts immediately using the in-app <strong>Report</strong> button on Reels (Spots), posts, or listings, or by emailing our Child Safety Officer.<br />
+                  • <strong>Admin Investigation &amp; Enforcement:</strong> All child safety reports receive urgent priority investigation. Verified violating content is immediately removed from public view and active storage, offending user accounts are permanently suspended, and confirmed CSAM/CSAE incidents are reported to applicable law enforcement and child protection authorities as required by law.<br />
+                  • <strong>Official Child Safety Contact Email:</strong>{' '}
+                  <a href="mailto:support@spotlight360.in" style={{ color: '#ea580c', fontWeight: 700, textDecoration: 'none' }}>support@spotlight360.in</a>{' '}
+                  (Public URL:{' '}
+                  <a href="https://www.spotlight360.in/privacy.html#child-safety" target="_blank" rel="noopener noreferrer" style={{ color: '#ea580c', fontWeight: 700, textDecoration: 'none' }}>spotlight360.in/privacy.html#child-safety</a>)
+                </p>
+              </div>
+
+              <div>
+                <h4 style={{ margin: '0 0 6px 0', fontSize: '14.5px', fontWeight: 700, color: '#0f172a' }}>
                   6. Contact & Grievance Redressal
                 </h4>
                 <p style={{ margin: 0, color: '#475569' }}>
