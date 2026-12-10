@@ -44,14 +44,12 @@
       padding-bottom: 20px;
       margin-bottom: 24px;
     }
-    .logo-badge {
-      background: linear-gradient(135deg, #ea580c, #f97316);
-      color: #fff;
-      font-weight: 800;
-      font-size: 20px;
-      padding: 10px 14px;
+    .logo-img {
+      width: 52px;
+      height: 52px;
       border-radius: 12px;
-      letter-spacing: -0.5px;
+      object-fit: cover;
+      flex-shrink: 0;
     }
     .header-text h1 {
       font-size: 22px;
@@ -123,7 +121,7 @@
 <body>
   <div class="container">
     <div class="header">
-      <div class="logo-badge">360°</div>
+      <img src="/logo.png" alt="Spotlight360 Logo" class="logo-img" />
       <div class="header-text">
         <h1>Spotlight360 - Privacy Policy</h1>
         <p>Hyperlocal Citizen Journalism & Community Marketplace</p>
